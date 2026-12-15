@@ -72,7 +72,7 @@ export default function PricingSection() {
             className="bg-ey-turquoise mx-auto w-max uppercase rounded-2xl text-ey-dark font-medium hover:bg-ey-turquoise-dark transition-colors text-center"
             href="/registro/productora"
           >
-            Regitrar productora
+            Registrar productora
           </Button>
         </div>
       </div>

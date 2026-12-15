@@ -71,7 +71,7 @@ export default function HowToUseItSection() {
                 size="sm"
                 className="mt-4 text-white font-semibold lg:text-2xl leading-[1.2] text-pretty"
               >
-                Usar EyTickets un super simple. Registrate gratis, vende
+                Usar EyTickets es super simple. Registrate gratis, vende
                 entradas online y valida los tickets desde tu celular el día del
                 evento.
               </Paragraph>
