@@ -2030,7 +2030,7 @@ export async function updateProducerConfigurationAction(
 
 // ─── TICKET STOCK ACTIONS ─────────────────────────────────────────────────────
 
-export async function purchaseTicketPackageAction(
+export async function purchaseStockPackageAction(
   producerId: string,
   quantity: number,
   notes?: string,
@@ -2060,7 +2060,7 @@ export async function purchaseTicketPackageAction(
   const unitPrice = getUnitPriceForQuantity(quantity);
 
   // Crear el paquete en estado PENDING antes de iniciar el pago
-  const pkg = await TicketStock.createPendingTicketPackage({
+  const pkg = await TicketStock.createPendingStockPackage({
     producerId,
     quantity,
     unitPrice,
@@ -2077,7 +2077,7 @@ export async function purchaseTicketPackageAction(
     return checkoutUrl;
   } catch {
     // Si falla la creación de la preferencia, eliminar el paquete pendiente
-    await prisma.ticketPackage.delete({ where: { id: pkg.id } });
+    await prisma.stockPackage.delete({ where: { id: pkg.id } });
     throw new Error("No se pudo iniciar el proceso de pago. Intentá de nuevo.");
   }
 }
@@ -2100,7 +2100,7 @@ export async function assignMemberAllocationAction(
     throw new Error("El usuario no pertenece a esta productora.");
   }
 
-  await TicketStock.upsertMemberTicketAllocation({
+  await TicketStock.upsertMemberStockAllocation({
     producerId,
     userId,
     quantity,
@@ -2180,12 +2180,12 @@ export async function removeMemberAllocationAction(userId: string) {
   const session = await getSession();
   if (!session?.user?.id) throw new Error("No autorizado.");
 
-  const existing = await TicketStock.getMemberTicketAllocation(userId);
+  const existing = await TicketStock.getMemberStockAllocation(userId);
   if (!existing || existing.producerId !== session.user.producerId) {
     throw new Error("No autorizado.");
   }
 
-  await TicketStock.removeMemberTicketAllocation(userId);
+  await TicketStock.removeMemberStockAllocation(userId);
   revalidatePath("/dashboard/ticket-stock");
 }
 

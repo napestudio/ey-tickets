@@ -1,6 +1,6 @@
 import { getSession } from "@/lib/auth/get-session";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
-import { getTicketPackagesByProducer } from "@/lib/api/ticket-stock";
+import { getStockPackagesByProducer } from "@/lib/api/ticket-stock";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ export default async function TicketStockHistorialPage() {
 
   const pid = producerId!;
 
-  const rawPackages = await getTicketPackagesByProducer(pid);
+  const rawPackages = await getStockPackagesByProducer(pid);
 
   const packages = rawPackages.map((pkg) => ({
     ...pkg,

@@ -71,22 +71,22 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  accounts               Account[]
-  sessions               Session[]
-  producerMember         ProducerMember?
-  eventMembers           EventMember[]
-  invitations            Invitation[]
-  configuration          UserConfiguration?
-  paymentMethods         PaymentMethod[]
-  createdPaymentMethods  PaymentMethod[]         @relation("CreatedPaymentMethods")
-  createdEvents          Event[]                 @relation("CreatedEvents")
-  memberTicketAllocation MemberTicketAllocation?
-  createdTicketTypes     TicketType[]            @relation("CreatedTicketTypes")
-  stockMovements         TicketStockMovement[]   @relation("StockMovements")
-  featuredEvents         FeaturedEvent[]         @relation("FeaturedEventCreatedBy")
-  canceledTicketOrders   CanceledTicketOrder[]
-  transferConfirmations  Order[]                 @relation("TransferOrderConfirmations")
-  connectedMercadoPagoAccounts MercadoPagoAccount[] @relation("ConnectedMercadoPagoAccounts")
+  accounts                     Account[]
+  sessions                     Session[]
+  producerMember               ProducerMember?
+  eventMembers                 EventMember[]
+  invitations                  Invitation[]
+  configuration                UserConfiguration?
+  paymentMethods               PaymentMethod[]
+  createdPaymentMethods        PaymentMethod[]        @relation("CreatedPaymentMethods")
+  createdEvents                Event[]                @relation("CreatedEvents")
+  memberStockAllocation        MemberStockAllocation?
+  createdTicketTypes           TicketType[]           @relation("CreatedTicketTypes")
+  stockMovements               TicketStockMovement[]  @relation("StockMovements")
+  featuredEvents               FeaturedEvent[]        @relation("FeaturedEventCreatedBy")
+  canceledTicketOrders         CanceledTicketOrder[]
+  transferConfirmations        Order[]                @relation("TransferOrderConfirmations")
+  connectedMercadoPagoAccounts MercadoPagoAccount[]   @relation("ConnectedMercadoPagoAccounts")
 }
 
 model UserConfiguration {
@@ -123,15 +123,15 @@ model Producer {
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
-  members                 ProducerMember[]
-  events                  Event[]
-  paymentMethods          PaymentMethod[]
-  configuration           ProducerConfiguration?
-  invitations             Invitation[]
-  ticketPackages          TicketPackage[]
-  memberTicketAllocations MemberTicketAllocation[]
-  venues                  Venue[]
-  mercadoPagoAccounts     MercadoPagoAccount[]
+  members                ProducerMember[]
+  events                 Event[]
+  paymentMethods         PaymentMethod[]
+  configuration          ProducerConfiguration?
+  invitations            Invitation[]
+  stockPackages          StockPackage[]
+  memberStockAllocations MemberStockAllocation[]
+  venues                 Venue[]
+  mercadoPagoAccounts    MercadoPagoAccount[]
 
   @@map("producers")
 }
@@ -167,15 +167,18 @@ model ProducerConfiguration {
 // TICKET STOCK SYSTEM
 // ─────────────────────────────────────────────
 
-model TicketPackage {
-  id                  String                     @id @default(cuid())
+/// Producer-side stock (UI: "paquete de tickets"): a package of ticket capacity the
+/// producer buys from the platform. ACTIVE + PAID packages form the producer pool.
+/// NOT an attendee ticket (that is TicketOrder). Table kept as ticket_packages.
+model StockPackage {
+  id                  String                    @id @default(cuid())
   producerId          String
   quantity            Int
-  unitPrice           Decimal                    @db.Decimal(10, 2)
-  totalPrice          Decimal                    @db.Decimal(10, 2)
-  status              TicketPackageStatus        @default(ACTIVE)
-  paymentStatus       TicketPackagePaymentStatus @default(PENDING)
-  purchasedAt         DateTime                   @default(now())
+  unitPrice           Decimal                   @db.Decimal(10, 2)
+  totalPrice          Decimal                   @db.Decimal(10, 2)
+  status              StockPackageStatus        @default(ACTIVE)
+  paymentStatus       StockPackagePaymentStatus @default(PENDING)
+  purchasedAt         DateTime                  @default(now())
   expiresAt           DateTime?
   notes               String?
   mpPaymentId         String?
@@ -184,13 +187,13 @@ model TicketPackage {
   mpPaymentTypeId     String?
   mpInstallments      Int?
   mpAuthorizationCode String?
-  mpTransactionAmount Decimal?                   @db.Decimal(10, 2)
-  mpNetReceivedAmount Decimal?                   @db.Decimal(10, 2)
-  mpFeeAmount         Decimal?                   @db.Decimal(10, 2)
+  mpTransactionAmount Decimal?                  @db.Decimal(10, 2)
+  mpNetReceivedAmount Decimal?                  @db.Decimal(10, 2)
+  mpFeeAmount         Decimal?                  @db.Decimal(10, 2)
   mpCurrencyId        String?
   mpRawResponse       Json?
-  createdAt           DateTime                   @default(now())
-  updatedAt           DateTime                   @updatedAt
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
 
   producer Producer @relation(fields: [producerId], references: [id], onDelete: Cascade)
 
@@ -198,7 +201,9 @@ model TicketPackage {
   @@map("ticket_packages")
 }
 
-model MemberTicketAllocation {
+/// Producer-side stock: part of the producer pool reserved for one member (UI: "cupo").
+/// Table kept as member_ticket_allocations.
+model MemberStockAllocation {
   id         String   @id @default(cuid())
   producerId String
   userId     String   @unique
@@ -240,45 +245,45 @@ model Invitation {
 // ─────────────────────────────────────────────
 
 model Event {
-  id                    String         @id @default(cuid())
-  title                 String
-  slug                  String         @unique
-  description           String
-  address               String
-  state                 String?
-  city                  String?
-  image                    String?
-  imagePublicId            String?
-  thumbnailImage           String?
-  thumbnailImagePublicId   String?
-  featuredImage            String?
-  featuredImagePublicId    String?
-  dates                 String?
-  startDate             DateTime?
-  saleEndDate           DateTime?
-  eventEndDate          DateTime?
-  status                GlobalStatus
-  eventType             EventType      @default(PUBLIC)
-  category              EventCategory?
-  legalText             String?
-  restrictions          String[]
-  venue                 String?
-  ageRestriction        Int?
-  website               String?
-  hasVenueMap           Boolean        @default(false)
-  producerId            String
-  createdById           String?
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
+  id                     String         @id @default(cuid())
+  title                  String
+  slug                   String         @unique
+  description            String
+  address                String
+  state                  String?
+  city                   String?
+  image                  String?
+  imagePublicId          String?
+  thumbnailImage         String?
+  thumbnailImagePublicId String?
+  featuredImage          String?
+  featuredImagePublicId  String?
+  dates                  String?
+  startDate              DateTime?
+  saleEndDate            DateTime?
+  eventEndDate           DateTime?
+  status                 GlobalStatus
+  eventType              EventType      @default(PUBLIC)
+  category               EventCategory?
+  legalText              String?
+  restrictions           String[]
+  venue                  String?
+  ageRestriction         Int?
+  website                String?
+  hasVenueMap            Boolean        @default(false)
+  producerId             String
+  createdById            String?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
 
-  producer       Producer              @relation(fields: [producerId], references: [id], onDelete: Cascade)
-  createdBy      User?                 @relation("CreatedEvents", fields: [createdById], references: [id])
-  members        EventMember[]
-  discountCode   DiscountCode[]
-  orders         Order[]
-  promotion      Promotion[]
-  tickets        TicketOrder[]
-  ticketTypes    TicketType[]
+  producer          Producer              @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  createdBy         User?                 @relation("CreatedEvents", fields: [createdById], references: [id])
+  members           EventMember[]
+  discountCode      DiscountCode[]
+  orders            Order[]
+  promotion         Promotion[]
+  tickets           TicketOrder[]
+  ticketTypes       TicketType[]
   validatorToken    ValidatorToken[]
   eventPayments     EventPayment[]
   stockMovements    TicketStockMovement[]
@@ -311,6 +316,8 @@ model EventMember {
 // TICKET TYPES
 // ─────────────────────────────────────────────
 
+/// Ticket type of an event (UI: "tipo de entrada"). `quantity` reserves capacity from the
+/// producer stock pool AND is how many attendees can buy (see skill ticket-domain-glossary).
 model TicketType {
   id             String                @id @default(cuid())
   title          String
@@ -346,6 +353,7 @@ model TicketType {
   @@map("ticket_types")
 }
 
+/// Audit row of a delta adjustment to TicketType.quantity (not to the producer pool).
 model TicketStockMovement {
   id               String            @id @default(cuid())
   ticketTypeId     String
@@ -373,6 +381,8 @@ model TicketStockMovement {
 // ORDERS & TICKETS
 // ─────────────────────────────────────────────
 
+/// An attendee purchase (UI: "venta"/"compra"): N units of one TicketType. Issues one
+/// TicketOrder per unit per event date when PAID.
 model Order {
   id                  String         @id @default(cuid())
   name                String?
@@ -392,7 +402,7 @@ model Order {
   eventId             String
   quantity            Int
   isInvitation        Boolean        @default(false)
-  seatId              String?        // venue map seat for this order
+  seatId              String? // venue map seat for this order
   customizationToken  String?        @unique
   customizedAt        DateTime?
   paymentMethodId     String?
@@ -417,8 +427,11 @@ model Order {
   @@map("orders")
 }
 
+/// An issued attendee ticket (UI: "entrada"): one QR per unit per event date.
+/// Despite the name it is NOT an order (that is Order), and it is not producer stock
+/// (that is StockPackage). Relation Event.tickets points here.
 model TicketOrder {
-  id               String            @id @default(cuid())
+  id               String               @id @default(cuid())
   name             String?
   lastName         String?
   dni              String?
@@ -428,17 +441,17 @@ model TicketOrder {
   orderId          String
   eventId          String
   status           TicketOrderStatus
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  code             Int?              @default(autoincrement())
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  code             Int?                 @default(autoincrement())
   ticketTypeId     String?
-  isInvitation     Boolean           @default(false)
+  isInvitation     Boolean              @default(false)
   validatedAt      DateTime?
   validatedBy      String?
-  event            Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  ticketType       TicketType?       @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
-  validatorSession ValidatorSession? @relation(fields: [validatedBy], references: [id], onDelete: SetNull)
+  event            Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  order            Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ticketType       TicketType?          @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
+  validatorSession ValidatorSession?    @relation(fields: [validatedBy], references: [id], onDelete: SetNull)
   validationEvents ValidationEvent[]
   cancelation      CanceledTicketOrder?
   seat             Seat?
@@ -470,12 +483,12 @@ model CanceledTicketOrder {
 // ─────────────────────────────────────────────
 
 model ValidatorToken {
-  id        String    @id @default(cuid())
-  token     String    @unique
+  id        String             @id @default(cuid())
+  token     String             @unique
   notes     String?
-  isActive  Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  isActive  Boolean            @default(true)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
   endDate   DateTime?
   eventId   String
   event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
@@ -486,14 +499,14 @@ model ValidatorToken {
 }
 
 model ValidatorSession {
-  id               String    @id @default(cuid())
+  id               String   @id @default(cuid())
   validatorTokenId String
   eventId          String
   token            String
-  createdAt        DateTime  @default(now())
+  createdAt        DateTime @default(now())
   expiresAt        DateTime
-  lastActivityAt   DateTime  @default(now())
-  isActive         Boolean   @default(true)
+  lastActivityAt   DateTime @default(now())
+  isActive         Boolean  @default(true)
   userAgent        String?
   platform         String?
   screenResolution String?
@@ -595,11 +608,11 @@ model PaymentMethod {
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
 
-  producer Producer       @relation(fields: [producerId], references: [id], onDelete: Cascade)
-  user     User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  creator  User           @relation("CreatedPaymentMethods", fields: [creatorId], references: [id])
-  events   EventPayment[]
-  orders   Order[]
+  producer           Producer            @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  user               User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  creator            User                @relation("CreatedPaymentMethods", fields: [creatorId], references: [id])
+  events             EventPayment[]
+  orders             Order[]
   mercadoPagoAccount MercadoPagoAccount?
 
   @@map("payment_methods")
@@ -742,9 +755,9 @@ model VenueElement {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
-  venue   Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  sector  VenueSector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
-  seats   Seat[]
+  venue  Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  sector VenueSector? @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+  seats  Seat[]
 
   @@index([venueId])
   @@index([sectorId])
@@ -792,7 +805,7 @@ model Seat {
   rowLabel      String
   seatNumber    Int
   seatCode      String
-  tableCapacity Int?       // null for ROW seats; N for TABLE seats (whole table sells N tickets)
+  tableCapacity Int? // null for ROW seats; N for TABLE seats (whole table sells N tickets)
   status        SeatStatus @default(AVAILABLE)
   heldUntil     DateTime?
   ticketOrderId String?    @unique
@@ -887,17 +900,21 @@ enum PromotionStatus {
   INACTIVA
 }
 
-enum TicketPackageStatus {
+enum StockPackageStatus {
   ACTIVE
   EXPIRED
   CANCELED
+
+  @@map("TicketPackageStatus")
 }
 
-enum TicketPackagePaymentStatus {
+enum StockPackagePaymentStatus {
   PENDING
   PAID
   FAILED
   REFUNDED
+
+  @@map("TicketPackagePaymentStatus")
 }
 
 enum StockMovementType {

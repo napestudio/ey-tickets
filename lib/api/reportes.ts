@@ -103,7 +103,7 @@ export const getEventDetailedStats = cache(
         select: { id: true, title: true, status: true, dates: true },
       }),
       // 2. Ticket packages → WAC calculation (same pattern as getProfitReport)
-      prisma.ticketPackage.groupBy({
+      prisma.stockPackage.groupBy({
         by: ["status"],
         _sum: { quantity: true, totalPrice: true },
         where: { producerId, status: { not: "CANCELED" } },

@@ -10,7 +10,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { purchaseTicketPackageAction } from "@/lib/actions";
+import { purchaseStockPackageAction } from "@/lib/actions";
 import { useToast } from "@/components/ui/use-toast";
 import { Loader2 } from "lucide-react";
 import { formatPrice } from "@/lib/utils";
@@ -42,7 +42,7 @@ export default function PurchasePackageDialog({
       const newTab = window.open("", "_blank");
 
       try {
-        const checkoutUrl = await purchaseTicketPackageAction(
+        const checkoutUrl = await purchaseStockPackageAction(
           producerId,
           quantity
         );

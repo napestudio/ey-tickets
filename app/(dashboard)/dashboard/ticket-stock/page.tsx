@@ -35,7 +35,7 @@ export default async function TicketStockPage({
   // Aquí solo consultamos el estado en BD para mostrar un mensaje al usuario.
   let alertStatus: "success" | "pending" | null = null;
   if (external_reference) {
-    const pkg = await prisma.ticketPackage.findFirst({
+    const pkg = await prisma.stockPackage.findFirst({
       where: { id: external_reference, producerId: pid },
       select: { paymentStatus: true },
     });

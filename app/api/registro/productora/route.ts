@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
       });
 
       // Paquete de bienvenida
-      await tx.ticketPackage.create({
+      await tx.stockPackage.create({
         data: {
           producerId: newProducer.id,
           quantity: WELCOME_TICKET_PACKAGE_QUANTITY,

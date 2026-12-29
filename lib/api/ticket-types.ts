@@ -4,7 +4,7 @@ import { prisma } from "../prisma";
 import { isAfter } from "date-fns";
 import {
   getProducerStockSummary,
-  getMemberTicketAllocation,
+  getMemberStockAllocation,
 } from "./ticket-stock";
 
 export async function getTicketTypesById(ticketTypeId: string) {
@@ -137,11 +137,11 @@ export async function updateTicketTypeWithLimit(
           _sum: { quantity: true },
           where: { ticketTypeId: ticketId, status: "PAID", isInvitation: false },
         }),
-        prisma.memberTicketAllocation.aggregate({
+        prisma.memberStockAllocation.aggregate({
           _sum: { quantity: true },
           where: { producerId },
         }),
-        prisma.ticketPackage.aggregate({
+        prisma.stockPackage.aggregate({
           _sum: { quantity: true },
           where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
         }),
@@ -250,7 +250,7 @@ export async function createTicketTypeWithLimit(
 
   // 2. Cupo del miembro (si tiene asignación personal)
   if (creatorUserId) {
-    const memberAllocation = await getMemberTicketAllocation(creatorUserId);
+    const memberAllocation = await getMemberStockAllocation(creatorUserId);
     if (memberAllocation) {
       // Sumar tickets en eventos creados por este usuario en la misma productora
       const usedByMember = await prisma.ticketType.aggregate({
@@ -324,11 +324,11 @@ export async function adjustTicketTypeStock(
             event: { producerId },
           },
         }),
-        tx.memberTicketAllocation.aggregate({
+        tx.memberStockAllocation.aggregate({
           _sum: { quantity: true },
           where: { producerId },
         }),
-        tx.ticketPackage.aggregate({
+        tx.stockPackage.aggregate({
           _sum: { quantity: true },
           where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
         }),

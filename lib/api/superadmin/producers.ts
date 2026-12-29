@@ -75,7 +75,7 @@ export async function createSuperadminProducer(
     });
 
     // Paquete de bienvenida
-    await tx.ticketPackage.create({
+    await tx.stockPackage.create({
       data: {
         producerId: newProducer.id,
         quantity: WELCOME_TICKET_PACKAGE_QUANTITY,
@@ -127,7 +127,7 @@ export async function getSuperadminProducers(): Promise<ProducerSummary[]> {
         _count: {
           select: { events: true },
         },
-        ticketPackages: {
+        stockPackages: {
           where: { status: "ACTIVE", paymentStatus: "PAID" },
           select: { quantity: true },
         },
@@ -140,7 +140,7 @@ export async function getSuperadminProducers(): Promise<ProducerSummary[]> {
         event: { select: { producerId: true } },
       },
     }),
-    prisma.memberTicketAllocation.groupBy({
+    prisma.memberStockAllocation.groupBy({
       by: ["producerId"],
       _sum: { quantity: true },
     }),
@@ -161,7 +161,7 @@ export async function getSuperadminProducers(): Promise<ProducerSummary[]> {
   }
 
   return producers.map((p) => {
-    const totalPool = p.ticketPackages.reduce(
+    const totalPool = p.stockPackages.reduce(
       (sum, pkg) => sum + pkg.quantity,
       0,
     );
@@ -230,7 +230,7 @@ export async function getSuperadminProducerById(
             createdAt: true,
           },
         },
-        ticketPackages: {
+        stockPackages: {
           orderBy: { createdAt: "desc" },
           select: {
             id: true,
@@ -299,9 +299,13 @@ export async function getSuperadminProducerById(
     status: tt.status,
   }));
 
+  // The Prisma relation is `stockPackages`, but the response key stays
+  // `ticketPackages`: this endpoint is a contract with the external superadmin
+  // panel. Destructure so the relation does not leak as a second key.
+  const { stockPackages, ...producerFields } = producer;
   return {
-    ...producer,
-    ticketPackages: producer.ticketPackages.map((p) => ({
+    ...producerFields,
+    ticketPackages: stockPackages.map((p) => ({
       ...p,
       unitPrice: p.unitPrice.toNumber(),
       totalPrice: p.totalPrice.toNumber(),

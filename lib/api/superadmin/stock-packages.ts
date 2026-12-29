@@ -1,17 +1,17 @@
 import { prisma } from "@/lib/prisma";
-import { Prisma, TicketPackagePaymentStatus, TicketPackageStatus } from "@prisma/client";
+import { Prisma, StockPackagePaymentStatus, StockPackageStatus } from "@prisma/client";
 import {
   AdjustProducerStockInput,
   AdjustProducerStockResult,
-  CreateTicketPackageInput,
-  TicketPackageSummary,
+  CreateStockPackageInput,
+  StockPackageSummary,
 } from "@/types/superadmin";
 import { getProducerStockSummary } from "@/lib/api/ticket-stock";
 
-export async function getTicketPackages(
+export async function getStockPackages(
   producerId: string
-): Promise<TicketPackageSummary[]> {
-  const packages = await prisma.ticketPackage.findMany({
+): Promise<StockPackageSummary[]> {
+  const packages = await prisma.stockPackage.findMany({
     where: { producerId },
     orderBy: { createdAt: "desc" },
     select: {
@@ -36,17 +36,17 @@ export async function getTicketPackages(
   }));
 }
 
-export async function createTicketPackage(
+export async function createStockPackage(
   producerId: string,
-  data: CreateTicketPackageInput
-): Promise<TicketPackageSummary> {
-  const pkg = await prisma.ticketPackage.create({
+  data: CreateStockPackageInput
+): Promise<StockPackageSummary> {
+  const pkg = await prisma.stockPackage.create({
     data: {
       producerId,
       quantity: data.quantity,
       unitPrice: data.unitPrice,
       totalPrice: data.totalPrice,
-      paymentStatus: TicketPackagePaymentStatus.PAID,
+      paymentStatus: StockPackagePaymentStatus.PAID,
       expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
       notes: data.notes ?? null,
     },
@@ -72,11 +72,11 @@ export async function createTicketPackage(
   };
 }
 
-export async function cancelTicketPackage(
+export async function cancelStockPackage(
   producerId: string,
   packageId: string
-): Promise<TicketPackageSummary | null> {
-  const existing = await prisma.ticketPackage.findFirst({
+): Promise<StockPackageSummary | null> {
+  const existing = await prisma.stockPackage.findFirst({
     where: { id: packageId, producerId },
   });
 
@@ -97,9 +97,9 @@ export async function cancelTicketPackage(
     }
   }
 
-  const pkg = await prisma.ticketPackage.update({
+  const pkg = await prisma.stockPackage.update({
     where: { id: packageId },
-    data: { status: TicketPackageStatus.CANCELED },
+    data: { status: StockPackageStatus.CANCELED },
     select: {
       id: true,
       producerId: true,
@@ -180,7 +180,7 @@ export async function adjustProducerStock(
   if (reason) noteParts.push(`| Motivo: ${reason}`);
   const noteText = noteParts.join(" ");
 
-  const pkg = await prisma.ticketPackage.create({
+  const pkg = await prisma.stockPackage.create({
     data: {
       producerId,
       quantity: delta,

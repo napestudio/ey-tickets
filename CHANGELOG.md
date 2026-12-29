@@ -22,6 +22,7 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Widget "Disponibles" del menú: el valor llega ya calculado con la página (antes aparecía un esqueleto y se pedía después), se actualiza cada 2 minutos en vez de cada 30 segundos y la animación ya no carga la librería gsap en todas las pantallas del panel.
 - Las pantallas del panel muestran un esqueleto con la forma de la página mientras cargan, en lugar de un spinner a pantalla completa.
 - Ajustar stock y configurar el mapa de un evento ya no recargan la página dos veces.
+- Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido
 - Pausar/activar/eliminar un tipo de entrada desde la pantalla de Entradas ahora refresca la tarjeta (revalidaba `/dashboard/evento/undefined`) y el aviso de éxito solo aparece si la acción salió bien.
