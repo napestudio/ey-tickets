@@ -37,13 +37,20 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import { EventPayment, PaymentMethod } from "@prisma/client";
 import UnassignPaymentMethodButton from "./unassign-payment-method";
+import { MercadoPagoAccountBadge } from "./mercadopago-account-badge";
+import type { SafeEventPayment } from "@/lib/api/payment-methods";
 import { cn } from "@/lib/utils";
 import { Landmark } from "lucide-react";
 // import { EditPaymentMethodDialog } from "./edit-payment-method-dialog"
 
-export default function PaymentMethodsList({ methods }: { methods: any[] }) {
+export default function PaymentMethodsList({
+  methods,
+  readOnly = false,
+}: {
+  methods: SafeEventPayment[];
+  readOnly?: boolean;
+}) {
   const renderTypeBadge = (type: string) => {
     const statusMap: Record<string, { label: string; color: string }> = {
       CASH: {
@@ -143,11 +150,10 @@ export default function PaymentMethodsList({ methods }: { methods: any[] }) {
                         <div className="font-medium">
                           {method.paymentMethod.name}
                         </div>
-                        {method.paymentMethod.apiKey && (
-                          <div className="text-sm text-muted-foreground truncate max-w-37.5">
-                            {method.paymentMethod.apiKey}
-                          </div>
-                        )}
+                        <MercadoPagoAccountBadge
+                          method={method.paymentMethod}
+                          className="mt-1"
+                        />
                       </div>
                     </div>
                   </TableCell>
@@ -156,6 +162,7 @@ export default function PaymentMethodsList({ methods }: { methods: any[] }) {
                   </TableCell>
 
                   <TableCell className="text-right">
+                    {!readOnly && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="sm">
@@ -171,6 +178,7 @@ export default function PaymentMethodsList({ methods }: { methods: any[] }) {
                         />
                       </DropdownMenuContent>
                     </DropdownMenu>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

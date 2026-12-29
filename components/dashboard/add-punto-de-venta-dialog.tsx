@@ -61,7 +61,6 @@ interface AddPuntoDeVentaDialogProps {
 
 export function AddPuntoDeVentaDialog({
   sellers,
-  session,
 }: AddPuntoDeVentaDialogProps) {
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -78,13 +77,11 @@ export function AddPuntoDeVentaDialog({
   const onSubmit = async (data: PuntoDeVentaForm) => {
     setIsSubmitting(true);
     try {
+      // La productora y el creador salen de la sesión (server action)
       await createPuntoDeVenta({
         name: data.name,
-        type: "CASH",
-        producerId: session.user.producerId!,
         userId: data.seller,
         enabled: data.enabled,
-        creatorId: session.user.id,
       });
       form.reset();
       setOpen(false);

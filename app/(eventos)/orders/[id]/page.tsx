@@ -13,10 +13,18 @@ import Link from "next/link";
 
 export default async function OrderPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ status?: string; collection_status?: string }>;
 }) {
   const { id } = await params;
+  // MercadoPago agrega ?status=approved al volver. Es solo informativo: la
+  // orden se marca pagada únicamente desde el webhook.
+  const { status: mpStatus, collection_status: mpCollectionStatus } =
+    await searchParams;
+  const returnedApproved =
+    mpStatus === "approved" || mpCollectionStatus === "approved";
   const order = await getOrderById(id);
   const evento = order?.event;
   let serviceCharge;
@@ -128,7 +136,45 @@ export default async function OrderPage({
     );
   }
 
-  if (order?.status === "EXPIRED" || order?.status === "PAID") {
+  if (
+    order?.status === "PAID" ||
+    (order?.status === "PENDING" && returnedApproved)
+  ) {
+    const isConfirmed = order.status === "PAID";
+    return (
+      <>
+        <ScrollToTopOnce />
+        {title && (
+          <EventsMarquee
+            events={Array(6).fill({ title, dates, city, state })}
+          />
+        )}
+        <div className="min-h-svh bg-linear-to-t to-black from-ey-turquoise-darker to-80% text-white flex items-center justify-center">
+          <div className="text-center max-w-md px-6 space-y-4">
+            <h2 className="text-3xl font-bold tracking-tight text-ey-turquoise">
+              {isConfirmed ? "¡Pago confirmado!" : "Estamos confirmando tu pago"}
+            </h2>
+            <p className="text-sm text-white/70">
+              {isConfirmed
+                ? `Te enviamos las entradas a ${order.email ?? "tu email"}.`
+                : "MercadoPago nos está avisando del pago. En unos minutos vas a recibir las entradas por email."}
+            </p>
+            {evento?.slug && (
+              <Link
+                href={`/eventos/${evento.slug}`}
+                className="inline-flex items-center gap-2 text-sm text-white/60 hover:text-white transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Volver al evento
+              </Link>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (order?.status === "EXPIRED") {
     return (
       <>
         <ScrollToTopOnce />

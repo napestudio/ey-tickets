@@ -26,7 +26,6 @@ import { EventCategory, EventStatus, EventType } from "@/types/event";
 import { VenueElement, VenueSector } from "@/types/venue";
 import { Product } from "@/types/product";
 import { DatesType, TicketOrderType, TicketType } from "@/types/tickets";
-import MercadoPagoConfig, { Preference } from "mercadopago";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { DiscountCode } from "@/types/discount-code";
@@ -61,6 +60,25 @@ import { jsPDF } from "jspdf";
 import { getSession } from "@/lib/auth/get-session";
 import { SITE_URL } from "@/lib/constants";
 import { getOrderReference } from "@/lib/utils";
+import {
+  assertEventBelongsToProducer,
+  can,
+  isOrgAdmin,
+  isOrgManager,
+} from "@/lib/permissions";
+import { issueTickets, markOrderAsPaid } from "@/lib/api/order-payment";
+import { isMercadoPagoOAuthEnabled } from "@/lib/api/mercadopago-config";
+import { unlinkMercadoPagoAccount } from "@/lib/api/mercadopago-accounts";
+import {
+  buyerDataSchema,
+  paymentMethodInputSchema,
+  pointOfSaleInputSchema,
+  type BuyerDataInput,
+  type PaymentMethodData,
+  type PaymentMethodInput,
+  type PointOfSaleInput,
+} from "@/lib/validation/payment-method";
+import type { SafePaymentMethod } from "@/types/payment-method";
 
 // Type temporal
 export type Evento = {
@@ -467,21 +485,6 @@ export type CreateOrderType = {
   seatId?: string;
 };
 
-export async function createOrder(data: CreateOrderType) {
-  let orderId = null;
-  try {
-    const result = await Orders.createOrder(data);
-    orderId = result.id;
-  } catch (error) {
-    throw new Error("Error creando la order");
-  }
-  if (orderId) {
-    redirect(`/orders/${orderId}`);
-  }
-
-  revalidatePath("/dashboard");
-}
-
 export type CreateSecureOrderInput = {
   ticketTypeId: string;
   quantity: number;
@@ -580,7 +583,9 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
   const serviceChargeRate =
     event?.producer?.configuration?.serviceCharge ?? 0;
 
-  const unitPrice = Number(ticketType.price);
+  // Entrada gratuita: el total tiene que ser 0 aunque el tipo tenga un precio
+  // cargado (createFreeTicket y el checkout dependen de este total).
+  const unitPrice = ticketType.isFree ? 0 : Number(ticketType.price);
   const baseSubtotal = unitPrice * effectiveQuantity;
   const discountAmount = discountPercent
     ? (baseSubtotal * discountPercent) / 100
@@ -619,7 +624,25 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
   }
 }
 
+/**
+ * Venta presencial desde el dashboard: emite entradas sin pasar por un pago
+ * online, así que exige un usuario de la productora con permiso de venta.
+ */
+async function requireEventSeller(eventId: string) {
+  const session = await getSession();
+  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!can(session.user, "events:sell")) throw new Error("No autorizado.");
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { producerId: true },
+  });
+  if (!event) throw new Error("Evento no encontrado");
+  assertEventBelongsToProducer(event.producerId, session.user);
+  return session;
+}
+
 export async function createCashOrder(data: CreateOrderType) {
+  await requireEventSeller(data.eventId);
   try {
     const result = await Orders.createOrder(data);
     if (result) {
@@ -645,7 +668,7 @@ export async function createCashOrder(data: CreateOrderType) {
           });
         }
       });
-      await createTicketOrder(ticketsData);
+      await issueTickets(ticketsData);
     }
   } catch (error) {
     throw new Error("Error creando la order");
@@ -658,6 +681,7 @@ export async function createQuickSaleOrder(input: {
   eventId: string;
   paymentMethodId?: string;
 }): Promise<{ ticketIds: string[]; generatedAt: string }> {
+  await requireEventSeller(input.eventId);
   const event = await Eventos.getEventById(input.eventId);
   if (!event) {
     throw new Error("Evento no encontrado");
@@ -739,13 +763,13 @@ export async function getOrderById(orderId: string) {
   }
 }
 
-export async function updateOrder(data: any, orderId: string) {
-  try {
-    const result = await Orders.updateOrder(orderId, data);
-    revalidatePath(`/orders/${result.id}`);
-  } catch (error) {
-    throw new Error("Error editando la order");
-  }
+/**
+ * Lo llama el contador de la página de la orden al vencer. Es la única
+ * transición de estado que el cliente puede pedir (PENDING → EXPIRED).
+ */
+export async function expireOrder(orderId: string) {
+  const result = await Orders.expirePendingOrder(orderId);
+  if (result.count > 0) revalidatePath(`/orders/${orderId}`);
 }
 
 export async function getAllUsersByProducerId(producerId: string) {
@@ -818,74 +842,206 @@ export async function deleteUser(userId: string, userEmail: string) {
   }
 }
 
-type PaymentMethodInput = {
-  name?: string;
-  type: "CASH" | "DIGITAL" | "TRANSFER";
+// ─────────────────────────────────────────────
+// PAYMENT METHODS
+// Todas las actions resuelven la productora desde la sesión: nunca aceptar
+// producerId/creatorId del cliente. Nunca devolver apiKey ni tokens (usar
+// SafePaymentMethod).
+// ─────────────────────────────────────────────
+
+type PaymentMethodActor = {
+  userId: string;
   producerId: string;
-  userId?: string;
-  apiKey?: string | null;
-  cbu?: string | null;
-  alias?: string | null;
-  transferEmail?: string | null;
-  enabled?: boolean;
-  creatorId?: string;
-  commissionPercentage?: number | null;
+  /** OWNER/ADMIN/SUPERADMIN gestionan todos los métodos de la productora. */
+  canManageAll: boolean;
 };
 
-export async function createPaymentMethod(data: PaymentMethodInput) {
-  try {
-    const method = await PaymentMethod.createPaymentMethod(data);
-    revalidatePath("/dashboard/configuracion/metodos-de-pago");
-    return method;
-  } catch (error) {
-    throw new Error(`Error creando Metodo de Pago: ${error}`);
+async function requirePaymentMethodActor(): Promise<PaymentMethodActor> {
+  const session = await getSession();
+  if (!session?.user?.id) throw new Error("No autorizado.");
+  const { id, producerId, role, isSuperAdmin } = session.user;
+  if (!producerId) throw new Error("Sin productora asignada.");
+  if (!isSuperAdmin && !isOrgManager(role)) {
+    throw new Error("No tenés permisos para gestionar métodos de pago.");
+  }
+  return {
+    userId: id,
+    producerId,
+    canManageAll: isSuperAdmin || isOrgAdmin(role),
+  };
+}
+
+async function requireManageablePaymentMethod(
+  actor: PaymentMethodActor,
+  paymentMethodId: string,
+) {
+  const method = await PaymentMethod.getPaymentMethodOwnership(paymentMethodId);
+  if (
+    !method ||
+    method.producerId !== actor.producerId ||
+    (!actor.canManageAll && method.creatorId !== actor.userId)
+  ) {
+    throw new Error("Método de pago no encontrado.");
+  }
+  return method;
+}
+
+async function requireEventOfActor(actor: PaymentMethodActor, eventId: string) {
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { producerId: true },
+  });
+  if (!event || event.producerId !== actor.producerId) {
+    throw new Error("Evento no encontrado.");
   }
 }
 
-export async function createPuntoDeVenta(data: PaymentMethodInput) {
-  const { userId } = data;
-  if (!userId) {
-    throw new Error("Punto de venta requiere un vendedor asignado");
+async function requireSellerOfProducer(userId: string, producerId: string) {
+  const member = await prisma.producerMember.findFirst({
+    where: { userId, producerId },
+    select: { id: true },
+  });
+  if (!member) throw new Error("El vendedor no pertenece a la productora.");
+}
+
+function toPaymentMethodFields(data: PaymentMethodData) {
+  switch (data.type) {
+    case "DIGITAL":
+      return {
+        type: "DIGITAL" as const,
+        name: data.name,
+        enabled: data.enabled,
+        commissionPercentage: data.commissionPercentage,
+        // vacío = mantener el token actual (edición)
+        ...(data.apiKey ? { apiKey: data.apiKey } : {}),
+      };
+    case "TRANSFER":
+      return {
+        type: "TRANSFER" as const,
+        name: data.name,
+        enabled: data.enabled,
+        commissionPercentage: data.commissionPercentage,
+        cbu: data.cbu,
+        alias: data.alias,
+        transferEmail: data.transferEmail,
+        instructions: data.instructions,
+      };
+    case "CASH":
+      return {
+        type: "CASH" as const,
+        name: data.name,
+        enabled: data.enabled,
+        userId: data.userId,
+      };
   }
-  try {
-    const method = await PaymentMethod.createPaymentMethod({
-      ...data,
-      type: "CASH",
-    });
-    revalidatePath("/dashboard/punto-de-venta");
-    return method;
-  } catch (error) {
-    throw new Error(`Error creando Punto de Venta: ${error}`);
+}
+
+function revalidatePaymentMethodPages() {
+  revalidatePath("/dashboard/configuracion/metodos-de-pago");
+  revalidatePath("/dashboard/punto-de-venta");
+}
+
+/** Config de vinculación para los diálogos: OAuth activo o fallback manual. */
+export async function getMercadoPagoLinkConfig() {
+  await requirePaymentMethodActor();
+  return { oauthEnabled: isMercadoPagoOAuthEnabled() };
+}
+
+export async function createPaymentMethod(
+  input: PaymentMethodInput,
+): Promise<SafePaymentMethod> {
+  const actor = await requirePaymentMethodActor();
+  const data = paymentMethodInputSchema.parse(input);
+
+  if (data.type === "CASH") {
+    throw new Error("Los puntos de venta se crean desde Punto de venta.");
   }
+  if (data.type === "DIGITAL") {
+    if (isMercadoPagoOAuthEnabled()) {
+      throw new Error(
+        'Vinculá tu cuenta con el botón "Vincular con MercadoPago".',
+      );
+    }
+    if (!data.apiKey) {
+      throw new Error("Ingresá el Access Token de MercadoPago.");
+    }
+  }
+
+  const method = await PaymentMethod.createPaymentMethod({
+    ...toPaymentMethodFields(data),
+    producerId: actor.producerId,
+    creatorId: actor.userId,
+  });
+  revalidatePaymentMethodPages();
+  return method;
+}
+
+export async function createPuntoDeVenta(
+  input: PointOfSaleInput,
+): Promise<SafePaymentMethod> {
+  const actor = await requirePaymentMethodActor();
+  const data = pointOfSaleInputSchema.parse(input);
+  await requireSellerOfProducer(data.userId, actor.producerId);
+
+  const method = await PaymentMethod.createPaymentMethod({
+    ...toPaymentMethodFields({ type: "CASH", ...data }),
+    producerId: actor.producerId,
+    creatorId: actor.userId,
+  });
+  revalidatePath("/dashboard/punto-de-venta");
+  return method;
 }
 
 export async function updatePaymentMethod(
-  data: PaymentMethodInput,
+  input: PaymentMethodInput,
   paymentMethodId: string,
-) {
-  try {
-    const method = await PaymentMethod.updatePaymentMethod(
-      data,
-      paymentMethodId,
-    );
-    revalidatePath("/dashboard/configuracion/metodos-de-pago");
-    revalidatePath("/dashboard/punto-de-venta");
-    return method;
-  } catch (error) {
-    throw new Error(`Error actualizando Metodo de Pago: ${error}`);
+): Promise<SafePaymentMethod> {
+  const actor = await requirePaymentMethodActor();
+  const current = await requireManageablePaymentMethod(actor, paymentMethodId);
+  const data = paymentMethodInputSchema.parse(input);
+
+  if (data.type !== current.type) {
+    throw new Error("No se puede cambiar el tipo del método de pago.");
   }
+  if (data.type === "DIGITAL" && data.apiKey && isMercadoPagoOAuthEnabled()) {
+    throw new Error(
+      'Los tokens manuales ya no se usan: vinculá la cuenta con "Vincular cuenta".',
+    );
+  }
+  if (data.type === "CASH") {
+    await requireSellerOfProducer(data.userId, actor.producerId);
+  }
+
+  const method = await PaymentMethod.updatePaymentMethod(
+    toPaymentMethodFields(data),
+    paymentMethodId,
+  );
+  revalidatePaymentMethodPages();
+  return method;
 }
 
 export async function deletePaymentMethod(paymentMethodId: string) {
+  const actor = await requirePaymentMethodActor();
+  await requireManageablePaymentMethod(actor, paymentMethodId);
   try {
     const result =
       await PaymentMethod.deletePaymentMethodAction(paymentMethodId);
-
-    revalidatePath(`/dashboard/configuracion/metodos-de-pago`);
+    revalidatePaymentMethodPages();
     return result;
   } catch (error) {
     throw new Error("Error eliminando metodo de pago");
   }
+}
+
+/** Desvincula la cuenta de MercadoPago (borra los tokens). El método queda sin poder cobrar. */
+export async function unlinkMercadoPagoPaymentMethod(paymentMethodId: string) {
+  const actor = await requirePaymentMethodActor();
+  const method = await requireManageablePaymentMethod(actor, paymentMethodId);
+  if (method.type !== "DIGITAL") {
+    throw new Error("Solo se puede desvincular un método de MercadoPago.");
+  }
+  await unlinkMercadoPagoAccount(paymentMethodId, actor.producerId);
+  revalidatePaymentMethodPages();
 }
 
 type AssignPaymentMethodsInput = {
@@ -897,6 +1053,8 @@ export async function assignPaymentMethodsToEvent({
   eventId,
   paymentMethodIds,
 }: AssignPaymentMethodsInput) {
+  const actor = await requirePaymentMethodActor();
+  await requireEventOfActor(actor, eventId);
   try {
     const result = await PaymentMethod.assignPaymentMethodsToEvent({
       eventId,
@@ -904,7 +1062,9 @@ export async function assignPaymentMethodsToEvent({
     });
     return result;
   } catch (error) {
-    throw new Error("Error asignando método de pago");
+    throw new Error(
+      error instanceof Error ? error.message : "Error asignando método de pago",
+    );
   }
 }
 
@@ -917,6 +1077,8 @@ export async function unassignPaymentMethodFromEvent({
   eventId,
   paymentMethodId,
 }: UnassignInput) {
+  const actor = await requirePaymentMethodActor();
+  await requireEventOfActor(actor, eventId);
   try {
     const methods = await PaymentMethod.unassignPaymentMethodFromEvent({
       eventId,
@@ -928,196 +1090,104 @@ export async function unassignPaymentMethodFromEvent({
   }
 }
 
-export async function getPaymentMethodsByProducerId(producerId: string) {
-  try {
-    const methods =
-      await PaymentMethod.getPaymentMethodsByProducerId(producerId);
-    return methods;
-  } catch (error) {
-    throw new Error("Error buscando metodos de pago por productora");
-  }
+/**
+ * Métodos visibles para el usuario de la sesión: OWNER/ADMIN ven todos los de
+ * la productora; el resto, solo los que crearon.
+ */
+export async function getMyPaymentMethods(): Promise<SafePaymentMethod[]> {
+  const session = await getSession();
+  if (!session?.user?.id) throw new Error("No autorizado.");
+  // Vendedores (SELLER) no gestionan métodos de pago: lista vacía, sin error,
+  // para no romper páginas que pueden abrir (detalle de evento, etc.)
+  if (!session.user.isSuperAdmin && !isOrgManager(session.user.role)) return [];
+  const actor = await requirePaymentMethodActor();
+  return actor.canManageAll
+    ? PaymentMethod.getPaymentMethodsByProducerId(actor.producerId)
+    : PaymentMethod.getPaymentMethodsByCreatorId(actor.userId, actor.producerId);
 }
 
-/** @deprecated Use getPaymentMethodsByProducerId instead */
-export async function getPaymentMethodsByClientId(producerId: string) {
-  return getPaymentMethodsByProducerId(producerId);
+/** Todos los métodos de la productora de la sesión (wizard de creación de eventos). */
+export async function getProducerPaymentMethods(): Promise<SafePaymentMethod[]> {
+  const actor = await requirePaymentMethodActor();
+  return PaymentMethod.getPaymentMethodsByProducerId(actor.producerId);
 }
 
-export async function getPaymentMethodsByCreatorId(creatorId: string) {
-  try {
-    const methods = await PaymentMethod.getPaymentMethodsByCreatorId(creatorId);
-    return methods;
-  } catch (error) {
-    throw new Error("Error buscando metodos de pago por creatorId");
-  }
+export async function getMyPaymentMethod(
+  paymentMethodId: string,
+): Promise<SafePaymentMethod | null> {
+  const actor = await requirePaymentMethodActor();
+  return PaymentMethod.getSafePaymentMethodById(paymentMethodId, actor.producerId);
 }
 
-export async function getMercadoPagoTokenByUser(userId: string) {
-  return null;
-}
-
-export async function getDigitalPaymentMethodKeyByEvent(eventId: string) {
-  try {
-    const result = await PaymentMethod.getDigitalPaymentMethodByEvent(eventId);
-    return result;
-  } catch (error) {
-    throw new Error("Error get mercadoPagoTokenByUser");
-  }
-}
-
-export async function getMercadPagoUrl(
-  product: any,
-  orderData: any,
-  orderId: string,
-  userId: string,
-) {
-  // Cambiar type de product y ademas pedir la data del form para updatear la order
-  updateOrder(orderData, orderId);
-  let preference = null;
-  const MP_ACCESS_TOKEN = await getMercadoPagoTokenByUser(userId);
-  const client = new MercadoPagoConfig({
-    accessToken: MP_ACCESS_TOKEN!,
-  });
-
-  const siteUrl = process.env.MP_SITE_URL;
-  try {
-    preference = await new Preference(client).create({
-      body: {
-        items: [
-          {
-            id: `${product.title}-${Math.floor(Math.random() * 100000)}`,
-            title: `${product.title} x${product.quantity}`,
-            unit_price: product.price * product.quantity,
-            quantity: 1,
-          },
-        ],
-        external_reference: orderId,
-        auto_return: "approved",
-        back_urls: {
-          success: `${siteUrl}/`,
-          failure: `${siteUrl}/`,
-        },
-        notification_url: `${siteUrl}/api/mp-notify?user_id=${userId}`,
-      },
-    });
-  } catch (error) {
-    throw new Error("Error MercadoPago");
-  }
-  if (preference) {
-    // if (process.env.NODE_ENV === "production") {
-    redirect(preference.init_point!);
-    // } else {
-    // redirect(preference.sandbox_init_point!);
-    // }
-  }
-}
-
-type MpPaymentData = {
-  mpPaymentId: string;
-  mpDateApproved: Date | null;
-  mpPaymentMethodId: string | null;
-  mpPaymentTypeId: string | null;
-  mpInstallments: number | null;
-  mpAuthorizationCode: string | null;
-};
-
-export async function payOrderHandler(orderId: string, mpData?: MpPaymentData) {
-  try {
-    // Atomic check-and-update: only proceeds if order is currently PENDING or
-    // AWAITING_TRANSFER. Prevents duplicate ticket creation from concurrent
-    // webhook retries or a double-click on "confirmar transferencia".
-    const updated = await prisma.order.updateMany({
-      where: { id: orderId, status: { in: ["PENDING", "AWAITING_TRANSFER"] } },
-      data: {
-        status: "PAID",
-        ...(mpData && {
-          mpPaymentId: mpData.mpPaymentId,
-          mpDateApproved: mpData.mpDateApproved,
-          mpPaymentMethodId: mpData.mpPaymentMethodId,
-          mpPaymentTypeId: mpData.mpPaymentTypeId,
-          mpInstallments: mpData.mpInstallments,
-          mpAuthorizationCode: mpData.mpAuthorizationCode,
-        }),
-      },
-    });
-
-    if (updated.count === 0) return;
-
-    const order = await getOrderById(orderId);
-    if (!order) return;
-
-    const dates = JSON.parse(order.ticketType.dates!);
-    const is2x1 = order.ticketType.buyGet === 2;
-    const quantity = is2x1 ? order.quantity * 2 : order.quantity;
-
-    const ticketsData: TicketOrderType[] = [];
-    dates.forEach((dateObj: DatesType) => {
-      for (let i = 0; i < quantity; i++) {
-        ticketsData.push({
-          name: order.name!,
-          lastName: order.lastName!,
-          dni: order.dni!,
-          email: order.email!,
-          base64Qr: "code",
-          date: new Date(dateObj.date),
-          orderId: orderId,
-          ticketTypeId: order.ticketTypeId,
-          eventId: order.event.id,
-          status: "NOT_VALIDATED",
-          isInvitation: false,
-        });
-      }
-    });
-
-    await createTicketOrder(ticketsData);
-
-    // If this was a seat purchase, mark the seat as sold and link to the first ticket
-    if (order.seatId) {
-      const firstTicketOrder = await prisma.ticketOrder.findFirst({
-        where: { orderId },
-        select: { id: true },
-      });
-      if (firstTicketOrder) {
-        await Seats.sellSeat(order.seatId, firstTicketOrder.id);
-      }
-    }
-  } catch (error) {
-    throw new Error("Error creando free ticket");
-  }
-}
-
+/**
+ * Entrada gratis (precio 0 o 100% de descuento). El servidor verifica que la
+ * orden realmente no tenga nada que cobrar antes de emitir.
+ */
 export async function createFreeTicket(
-  orderData: any,
   orderId: string,
-  userId: string,
+  buyerData: BuyerDataInput,
 ) {
+  const buyer = buyerDataSchema.parse(buyerData);
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: {
+      status: true,
+      totalPrice: true,
+      ticketType: { select: { isFree: true } },
+    },
+  });
+  if (!order || order.status !== "PENDING") {
+    throw new Error("La orden ya no está disponible.");
+  }
+  const isFree =
+    order.ticketType.isFree || Number(order.totalPrice ?? 0) === 0;
+  if (!isFree) throw new Error("Esta orden no es gratuita.");
+
+  const saved = await Orders.saveBuyerData(orderId, buyer);
+  if (saved.count === 0) throw new Error("La orden ya no está disponible.");
+
   try {
-    await updateOrder(orderData, orderId);
-    await payOrderHandler(orderId);
+    await markOrderAsPaid(orderId);
   } catch (error) {
     throw new Error("Error creando free ticket");
   }
+  revalidatePath(`/orders/${orderId}`);
 }
 
 export async function createTransferOrder(
-  orderData: {
-    name: string;
-    lastName: string;
-    dni: string;
-    email: string;
-    phone: string;
-  },
+  buyerData: BuyerDataInput,
   orderId: string,
   paymentMethodId: string,
 ) {
+  const buyer = buyerDataSchema.parse(buyerData);
+
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { eventId: true, seatId: true },
+  });
+  if (!order) throw new Error("Orden no encontrada.");
+  // El mapa de asientos no soporta esperas largas de transferencia (el hold expira rápido)
+  if (order.seatId) {
+    throw new Error("Las compras con asiento no se pueden pagar por transferencia.");
+  }
+  const assigned = await prisma.eventPayment.findFirst({
+    where: {
+      eventId: order.eventId,
+      paymentMethodId,
+      paymentMethod: { type: "TRANSFER", enabled: true },
+    },
+    select: { id: true },
+  });
+  if (!assigned) throw new Error("Método de pago no disponible para este evento.");
+
   const updated = await Orders.markOrderAwaitingTransfer(orderId, {
-    ...orderData,
+    ...buyer,
     paymentMethodId,
   });
   if (updated.count === 0) return; // orden ya procesada/expirada, no-op
 
-  const order = await Orders.getOrderById(orderId);
-  if (!order || !order.email) return;
+  const fullOrder = await Orders.getOrderById(orderId);
+  if (!fullOrder || !fullOrder.email) return;
 
   const paymentMethod = await prisma.paymentMethod.findUnique({
     where: { id: paymentMethodId },
@@ -1126,12 +1196,12 @@ export async function createTransferOrder(
   if (!paymentMethod) return;
 
   await sendTransferInstructionsEmail({
-    recipientEmail: order.email,
-    eventTitle: order.event?.title ?? "",
-    orderId: order.id,
-    ticketTitle: order.ticketType?.title ?? "",
-    quantity: order.quantity,
-    totalPrice: Number(order.totalPrice ?? 0),
+    recipientEmail: fullOrder.email,
+    eventTitle: fullOrder.event?.title ?? "",
+    orderId: fullOrder.id,
+    ticketTitle: fullOrder.ticketType?.title ?? "",
+    quantity: fullOrder.quantity,
+    totalPrice: Number(fullOrder.totalPrice ?? 0),
     cbu: paymentMethod.cbu,
     alias: paymentMethod.alias,
     transferEmail: paymentMethod.transferEmail,
@@ -1174,12 +1244,15 @@ export async function confirmTransferOrderAction(orderId: string, eventId: strin
     throw new Error("No autorizado.");
   }
 
-  await prisma.order.updateMany({
+  const confirmed = await prisma.order.updateMany({
     where: { id: orderId, eventId, status: "AWAITING_TRANSFER" },
     data: { confirmedAt: new Date(), confirmedById: session.user.id },
   });
-
-  await payOrderHandler(orderId);
+  // Solo emitir si la orden realmente era una transferencia pendiente de ESTE
+  // evento (un doble click o una orden de otro evento no emite nada)
+  if (confirmed.count > 0) {
+    await markOrderAsPaid(orderId);
+  }
   revalidatePath(`/dashboard/evento/${eventId}/transferencias`);
 }
 
@@ -1196,22 +1269,6 @@ export async function cancelTransferOrderAction(orderId: string, eventId: string
     data: { status: "EXPIRED" },
   });
   revalidatePath(`/dashboard/evento/${eventId}/transferencias`);
-}
-
-export async function createTicketOrder(tickets: TicketOrderType[]) {
-  try {
-    const result = await TicketOrders.createTicketOrder(tickets);
-    if (result.length > 0) {
-      await sendTicketMail(result as TicketOrderType[]);
-      const stats = await getStats({ ticketTypeId: result[0].ticketTypeId! });
-
-      if (stats.totalSold >= result[0].ticketType?.quantity!) {
-        updateTicketType({ status: "SOLDOUT" }, result[0].ticketTypeId!);
-      }
-    }
-  } catch (error) {
-    throw new Error("Error tickets");
-  }
 }
 
 export async function sendTicketMail(tickets: TicketOrderType[]) {
@@ -1972,6 +2029,15 @@ export async function purchaseTicketPackageAction(
   quantity: number,
   notes?: string,
 ) {
+  // La productora sale de la sesión: el producerId del cliente solo se acepta
+  // si coincide (evita crear paquetes a nombre de otra productora).
+  const session = await getSession();
+  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!can(session.user, "ticket-stock:view")) throw new Error("No autorizado.");
+  if (!session.user.producerId || session.user.producerId !== producerId) {
+    throw new Error("No autorizado.");
+  }
+
   // Validar que las variables de MP estén configuradas antes de crear cualquier registro
   if (!process.env.MP_EYTICKETS_ACCESS_TOKEN) {
     throw new Error(

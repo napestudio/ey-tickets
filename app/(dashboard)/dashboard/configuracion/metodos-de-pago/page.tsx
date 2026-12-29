@@ -22,10 +22,7 @@ export default async function PaymentMethodsPage() {
             pagos y comenzar a vender entradas.
           </div>
         ) : (
-          <AddPaymentMethodDialog
-            producerId={session.user.producerId}
-            creatorId={session.user.id}
-          />
+          <AddPaymentMethodDialog />
         )}
         <div className="max-w-[95vw]">
           <PaymentMethodsLoader
