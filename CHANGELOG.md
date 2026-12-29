@@ -17,6 +17,10 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 
 ### Cambiado
 - Índices nuevos en `orders`, `ticket_orders`, `ticket_types`, `discount_codes` y `validator_tokens` para las consultas más usadas del dashboard (widget de stock, páginas de evento, ventas, reportes, validadores).
+- Dashboard más rápido: la sesión se resuelve con 1 consulta en vez de 3 en cada página y acción; las páginas del evento (ventas, canceladas, transferencias, validadores, imágenes, entradas, tipos de entrada, vender entrada, venta rápida) cargan solo lo que muestran y en paralelo; la lista de eventos ya no descarga todas las entradas emitidas; la pantalla de Entradas obtiene las ventas de todos los tipos en una sola consulta (antes, una por tarjeta); el reporte de evento pasa de 18 a 12 consultas con resultados idénticos.
+
+### Corregido
+- Pausar/activar/eliminar un tipo de entrada desde la pantalla de Entradas ahora refresca la tarjeta (revalidaba `/dashboard/evento/undefined`) y el aviso de éxito solo aparece si la acción salió bien.
 
 ### Seguridad
 - Los tokens de MercadoPago ya no llegan al navegador; auth en las server actions de pago; el monto del checkout se calcula en el servidor (PR #157).

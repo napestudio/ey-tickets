@@ -5,16 +5,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getPendingTransferOrdersAction } from "@/lib/actions";
-import TransferOrdersTable from "./transfer-orders-table";
+import TransferOrdersTable, { PendingTransferOrder } from "./transfer-orders-table";
 
-export default async function TransferOrdersTab({
+/** Orders are loaded by the page (in parallel with the header) and passed in. */
+export default function TransferOrdersTab({
   eventId,
+  orders,
 }: {
   eventId: string;
+  orders: PendingTransferOrder[];
 }) {
-  const orders = await getPendingTransferOrdersAction(eventId);
-
   return (
     <Card className="max-w-[90vw]">
       <CardHeader>

@@ -3,8 +3,12 @@ import Link from "next/link";
 import TicketsTab from "@/components/dashboard/event-details/tickets-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById } from "@/lib/actions";
-import { Evento } from "@/types/event";
+import { getEventHeader } from "@/lib/api/eventos";
+import {
+  getTicketTypeSalesStats,
+  getTicketTypesByEventId,
+} from "@/lib/api/ticket-types";
+import { TicketType } from "@/types/tickets";
 import { ArrowLeft } from "lucide-react";
 
 export default async function EntradasPage({
@@ -13,9 +17,20 @@ export default async function EntradasPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const evento = await getEventById(id);
+  const [evento, rawTicketTypes, salesByType] = await Promise.all([
+    getEventHeader(id),
+    getTicketTypesByEventId(id),
+    getTicketTypeSalesStats(id),
+  ]);
 
   if (!evento) return null;
+
+  // Decimal → number before handing the rows to client components.
+  const ticketTypes: TicketType[] = rawTicketTypes.map((tt) => ({
+    ...tt,
+    price: tt.price.toNumber(),
+    discount: tt.discount?.toNumber() ?? null,
+  }));
 
   return (
     <div className="space-y-6">
@@ -29,7 +44,11 @@ export default async function EntradasPage({
           Volver al evento
         </Link>
       </Button>
-      <TicketsTab evento={evento as unknown as Evento} />
+      <TicketsTab
+        eventId={evento.id}
+        ticketTypes={ticketTypes}
+        salesByType={salesByType}
+      />
     </div>
   );
 }

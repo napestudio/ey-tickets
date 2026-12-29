@@ -388,14 +388,17 @@ export async function updateTicketType(
   try {
     const current = await prisma.ticketType.findUniqueOrThrow({
       where: { id: ticketId },
-      select: { event: { select: { producerId: true } } },
+      select: { eventId: true, event: { select: { producerId: true } } },
     });
     if (session.user.producerId !== current.event.producerId) {
       throw new Error("No autorizado.");
     }
 
     await TicketTypes.updateTicketTypeWithLimit(ticketId, data);
-    revalidatePath(`/dashboard/evento/${data.eventId}`);
+    // eventId from the DB, not from `data`: callers like the entradas cards
+    // only send { status } and used to revalidate /dashboard/evento/undefined.
+    revalidatePath(`/dashboard/evento/${current.eventId}`, "layout");
+    revalidatePath(`/dashboard/evento/ticket-types/${current.eventId}`);
   } catch (error) {
     throw new Error(
       error instanceof Error
@@ -1218,7 +1221,7 @@ export async function createTransferOrder(
 export async function getPendingTransferOrdersAction(eventId: string) {
   const session = await getSession();
   if (!session?.user?.id) throw new Error("No autorizado.");
-  const event = await Eventos.getEventById(eventId);
+  const event = await Eventos.getEventHeader(eventId);
   if (!event || event.producerId !== session.user.producerId) {
     throw new Error("No autorizado.");
   }

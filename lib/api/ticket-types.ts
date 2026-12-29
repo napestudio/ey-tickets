@@ -48,6 +48,39 @@ export async function getTicketTypesByEventId(eventId: string) {
   });
 }
 
+export type TicketTypeSalesStats = {
+  totalSold: number;
+  totalRevenue: number;
+  lastSale: Date | null;
+};
+
+/**
+ * Sales per ticket type of an event in ONE query (orders grouped by
+ * ticketTypeId). Same semantics as getStats({ ticketTypeId }) — PAID orders,
+ * invitations included — but without one server action round trip per card.
+ */
+export async function getTicketTypeSalesStats(
+  eventId: string,
+): Promise<Record<string, TicketTypeSalesStats>> {
+  const groups = await prisma.order.groupBy({
+    by: ["ticketTypeId"],
+    where: { eventId, status: "PAID" },
+    _sum: { quantity: true, totalPrice: true },
+    _max: { createdAt: true },
+  });
+
+  return Object.fromEntries(
+    groups.map((group) => [
+      group.ticketTypeId,
+      {
+        totalSold: group._sum.quantity ?? 0,
+        totalRevenue: group._sum.totalPrice?.toNumber() ?? 0,
+        lastSale: group._max.createdAt ?? null,
+      },
+    ]),
+  );
+}
+
 export async function getTicketTypesWithStatsByEventId(eventId: string) {
   return await prisma.ticketType.findMany({
     where: {

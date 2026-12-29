@@ -26,14 +26,32 @@ export function computeEventEndDate(datesJson: string): Date | null {
  */
 export async function getAccessibleEvents(user: SessionUser) {
   const filter = buildEventAccessFilter(user);
+  // The whole list is serialized to client components (events list, code
+  // forms): select only what they render. Do not add `tickets` back — it
+  // loaded every issued ticket id of every event.
   return prisma.event.findMany({
     where: {
       ...filter,
       status: { not: "DELETED" },
     },
-    include: {
-      producer: true,
-      tickets: { select: { id: true } },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      address: true,
+      venue: true,
+      city: true,
+      state: true,
+      dates: true,
+      status: true,
+      eventType: true,
+      image: true,
+      thumbnailImage: true,
+      startDate: true,
+      eventEndDate: true,
+      createdAt: true,
+      producerId: true,
+      producer: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -232,33 +250,81 @@ export const getEventById = cache(async (eventId: string) => {
   };
 });
 
+const EVENT_HEADER_SELECT = {
+  id: true,
+  title: true,
+  slug: true,
+  address: true,
+  state: true,
+  city: true,
+  producerId: true,
+  image: true,
+  imagePublicId: true,
+  thumbnailImage: true,
+  thumbnailImagePublicId: true,
+  dates: true,
+  status: true,
+  eventType: true,
+  venue: true,
+  startDate: true,
+  saleEndDate: true,
+  eventEndDate: true,
+  createdAt: true,
+} satisfies Prisma.EventSelect;
+
 /**
- * Lightweight query for the dashboard event overview page.
- * Only fetches the fields needed to render the header and action grid.
+ * Lightweight event loader for dashboard page headers and the event hub:
+ * scalar columns only, one query, no Decimals (no serialize() needed).
+ * Use this instead of getEventById when a page only needs title/status/etc.
+ * — getEventById pulls producer, ticket types, payments, codes and tokens.
  */
-export const getEventForOverview = cache(async (eventId: string) => {
+export const getEventHeader = cache(async (eventId: string) => {
   return prisma.event.findUnique({
+    where: { id: eventId },
+    select: EVENT_HEADER_SELECT,
+  });
+});
+
+export type EventHeader = NonNullable<
+  Prisma.PromiseReturnType<typeof getEventHeader>
+>;
+
+/** Event hub (evento/[id]) loader — same query as getEventHeader. */
+export const getEventForOverview = getEventHeader;
+
+/**
+ * Loader for the dashboard sale pages (vender-entrada, venta-rapida): ticket
+ * types, active discount codes and the producer's service charge. Unlike
+ * getSingleEvent it does NOT load every issued ticket of the event (which
+ * grew with sales) nor validator tokens. Prices are returned as numbers.
+ */
+export const getEventForSale = cache(async (eventId: string) => {
+  const event = await prisma.event.findUnique({
     where: { id: eventId },
     select: {
       id: true,
       title: true,
-      slug: true,
-      description: true,
-      address: true,
-      state: true,
-      city: true,
-      producerId: true,
-      image: true,
-      dates: true,
       status: true,
-      eventType: true,
-      venue: true,
-      startDate: true,
-      saleEndDate: true,
-      eventEndDate: true,
-      createdAt: true,
+      producerId: true,
+      dates: true,
+      producer: {
+        select: { configuration: { select: { serviceCharge: true } } },
+      },
+      ticketTypes: { where: { status: { not: "DELETED" } } },
+      discountCode: { where: { status: { not: "DELETED" } } },
     },
   });
+
+  if (!event) return null;
+
+  return {
+    ...event,
+    ticketTypes: event.ticketTypes.map((tt) => ({
+      ...tt,
+      price: tt.price.toNumber(),
+      discount: tt.discount?.toNumber() ?? null,
+    })),
+  };
 });
 
 export async function getStats({

@@ -2,7 +2,8 @@ import BuyTicketForm from "@/components/dashboard/buy-ticket-form";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
 
-import { getSingleEventById, getSoldTicketsByType } from "@/lib/actions";
+import { getSoldTicketsByType } from "@/lib/actions";
+import { getEventForSale } from "@/lib/api/eventos";
 import { getCashPaymentMethodIdByEvent } from "@/lib/api/payment-methods";
 import { DiscountCode } from "@/types/discount-code";
 import { ArrowLeft, Ticket } from "lucide-react";
@@ -10,14 +11,14 @@ import Link from "next/link";
 import React from "react";
 
 async function getEventData(id: string) {
-  const evento = await getSingleEventById(id);
-  if (!evento) return;
-  const serviceCharge = evento.producer?.configuration?.serviceCharge || 0;
-
-  const [soldTickets, cashPaymentMethodId] = await Promise.all([
-    getSoldTicketsByType(evento.id),
+  // The three loaders only need the event id from the URL: run them together.
+  const [evento, soldTickets, cashPaymentMethodId] = await Promise.all([
+    getEventForSale(id),
+    getSoldTicketsByType(id),
     getCashPaymentMethodIdByEvent(id),
   ]);
+  if (!evento) return;
+  const serviceCharge = evento.producer?.configuration?.serviceCharge || 0;
   return {
     evento,
     serviceCharge,

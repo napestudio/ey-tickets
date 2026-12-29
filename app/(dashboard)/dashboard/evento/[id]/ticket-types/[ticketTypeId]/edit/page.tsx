@@ -29,23 +29,21 @@ export default async function EditTicketTypePage({
   params,
 }: EditTicketTypePageProps) {
   const { id, ticketTypeId } = await params;
-  const session = await getSession();
+  const [session, evento] = await Promise.all([getSession(), getEventById(id)]);
   if (!session) return;
-  const evento = await getEventById(id);
   if (!evento) notFound();
 
   const { role, id: userId } = session.user;
+  const needsMembership = !isOrgAdmin(role) && role !== "SUPERADMIN";
 
-  if (!isOrgAdmin(role) && role !== "SUPERADMIN") {
-    const membership = await getUserEventRole(userId, evento.id);
-    if (!membership) redirect("/dashboard/eventos");
-  }
-
-  const [ticketType, stockMovements, stockSummary] = await Promise.all([
-    getTicketTypeWithSoldCount(ticketTypeId),
-    getTicketStockMovements(ticketTypeId),
-    getProducerStockSummary(evento.producerId),
-  ]);
+  const [membership, ticketType, stockMovements, stockSummary] =
+    await Promise.all([
+      needsMembership ? getUserEventRole(userId, evento.id) : null,
+      getTicketTypeWithSoldCount(ticketTypeId),
+      getTicketStockMovements(ticketTypeId),
+      getProducerStockSummary(evento.producerId),
+    ]);
+  if (needsMembership && !membership) redirect("/dashboard/eventos");
 
   if (!ticketType) redirect(`/dashboard/evento/ticket-types/${id}`);
 

@@ -1,10 +1,12 @@
 import Link from "next/link";
 
-import SoldTicketsTab from "@/components/dashboard/event-details/sold-tickets-tab";
+import SoldTicketsTab, {
+  SOLD_TICKETS_FIRST_PAGE,
+} from "@/components/dashboard/event-details/sold-tickets-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById } from "@/lib/actions";
-import { EventoWithTicketsType } from "@/types/event";
+import { getEventHeader } from "@/lib/api/eventos";
+import { getSoldTicketsPaginated } from "@/lib/api/ticket-orders";
 import { ArrowLeft, Landmark, XCircle } from "lucide-react";
 
 export default async function VentasPage({
@@ -13,7 +15,10 @@ export default async function VentasPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const evento = await getEventById(id);
+  const [evento, firstPage] = await Promise.all([
+    getEventHeader(id),
+    getSoldTicketsPaginated(id, SOLD_TICKETS_FIRST_PAGE),
+  ]);
 
   if (!evento) return null;
 
@@ -43,7 +48,13 @@ export default async function VentasPage({
           </Link>
         </Button>
       </div>
-      <SoldTicketsTab evento={evento as unknown as EventoWithTicketsType} />
+      <SoldTicketsTab
+        eventId={evento.id}
+        eventTitle={evento.title}
+        eventAddress={evento.address}
+        eventStatus={evento.status}
+        firstPage={firstPage}
+      />
     </div>
   );
 }

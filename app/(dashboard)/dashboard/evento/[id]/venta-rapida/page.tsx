@@ -1,19 +1,20 @@
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import QuickSaleForm from "@/components/dashboard/quick-sale-form";
 import { Button } from "@/components/ui/button";
-import { getEventById, getSoldTicketsByType } from "@/lib/actions";
+import { getSoldTicketsByType } from "@/lib/actions";
+import { getEventForSale } from "@/lib/api/eventos";
 import { getCashPaymentMethodIdByEvent } from "@/lib/api/payment-methods";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 async function getPageData(id: string) {
-  const evento = await getEventById(id);
-  if (!evento) return null;
-
-  const [soldTickets, cashPaymentMethodId] = await Promise.all([
-    getSoldTicketsByType(evento.id),
+  // The three loaders only need the event id from the URL: run them together.
+  const [evento, soldTickets, cashPaymentMethodId] = await Promise.all([
+    getEventForSale(id),
+    getSoldTicketsByType(id),
     getCashPaymentMethodIdByEvent(id),
   ]);
+  if (!evento) return null;
 
   return { evento, soldTickets, cashPaymentMethodId };
 }

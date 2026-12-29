@@ -23,22 +23,18 @@ export default async function NewTicketTypePage({
   params,
 }: NewTicketTypePageProps) {
   const { id } = await params;
-  const session = await getSession();
+  const [session, evento] = await Promise.all([getSession(), getEventById(id)]);
   if (!session) return;
-  const evento = await getEventById(id);
   if (!evento) return;
 
   const { role, id: userId } = session.user;
+  const needsMembership = !isOrgAdmin(role) && role !== "SUPERADMIN";
 
-  if (!isOrgAdmin(role) && role !== "SUPERADMIN") {
-    const membership = await getUserEventRole(userId, evento.id);
-    if (!membership) redirect("/dashboard/eventos");
-  }
-
-  const remainingTickets = await getRemainingTicketsForEvent(
-    evento.id,
-    evento?.producerId || ""
-  );
+  const [membership, remainingTickets] = await Promise.all([
+    needsMembership ? getUserEventRole(userId, evento.id) : null,
+    getRemainingTicketsForEvent(evento.id, evento?.producerId || ""),
+  ]);
+  if (needsMembership && !membership) redirect("/dashboard/eventos");
 
   const backHref = `/dashboard/evento/ticket-types/${id}`;
 

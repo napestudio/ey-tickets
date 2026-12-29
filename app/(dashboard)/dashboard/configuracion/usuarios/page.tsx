@@ -19,8 +19,10 @@ export default async function UsersPage() {
 
   if (role !== "SUPERADMIN" && !producerId) return;
 
-  const accounts = await getAllUsersByProducerId(producerId!);
-  const invitations = await getPendingInvitationsByUser(userId);
+  const [accounts, invitations] = await Promise.all([
+    getAllUsersByProducerId(producerId!),
+    getPendingInvitationsByUser(userId),
+  ]);
 
   return (
     <div className="flex flex-col gap-8">

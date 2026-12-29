@@ -2,7 +2,8 @@ import NewTokenDialog from "@/app/(dashboard)/dashboard/components/new-token-dia
 import ValidatorsTable from "@/app/(dashboard)/dashboard/components/validators-table/validators-table";
 import { Button } from "@/components/ui/button";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
-import { getEventById, getTokensByEvent } from "@/lib/actions";
+import { getTokensByEvent } from "@/lib/actions";
+import { getEventHeader } from "@/lib/api/eventos";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
 
@@ -13,7 +14,7 @@ export default async function Validators({
 }) {
   const { id } = await params;
   const [evento, tokens] = await Promise.all([
-    getEventById(id),
+    getEventHeader(id),
     getTokensByEvent(id),
   ]);
 

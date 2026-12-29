@@ -5,6 +5,8 @@ import { JWT } from "next-auth/jwt";
 
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
+import { getSessionMembership } from "@/lib/api/auth-membership";
+import { mapMembershipToToken } from "@/lib/auth/session-membership";
 
 import bcrypt from "bcryptjs";
 
@@ -125,32 +127,18 @@ export const authOptions: NextAuthOptions = {
         token.id = user.id;
       }
 
-      // Cargar datos de membresía en cada renovación de token
+      // Cargar datos de membresía en cada lectura de sesión (1 sola query).
+      // A propósito sin TTL: borrar un usuario o cambiarle el rol tiene que
+      // aplicar en el próximo request (computadoras compartidas).
       if (token.id) {
-        const dbUser = await prisma.user.findUnique({
-          where: { id: token.id as string },
-          select: {
-            isSuperAdmin: true,
-            emailVerified: true,
-            producerMember: {
-              select: {
-                producerId: true,
-                role: true,
-                producer: { select: { status: true } },
-              },
-            },
-          },
-        });
+        const membership = await getSessionMembership(token.id as string);
 
-        if (dbUser) {
-          token.producerId = dbUser.producerMember?.producerId ?? null;
-          token.producerStatus =
-            dbUser.producerMember?.producer?.status ?? null;
-          // isSuperAdmin en la DB se mapea a role "SUPERADMIN" en el token
-          token.role = dbUser.isSuperAdmin
-            ? "SUPERADMIN"
-            : (dbUser.producerMember?.role ?? null);
-          token.emailVerified = dbUser.emailVerified ?? null;
+        if (membership) {
+          const fields = mapMembershipToToken(membership);
+          token.producerId = fields.producerId;
+          token.producerStatus = fields.producerStatus;
+          token.role = fields.role;
+          token.emailVerified = fields.emailVerified;
         } else {
           // El usuario fue eliminado de la DB — invalidar la sesión
           return null as unknown as JWT;
