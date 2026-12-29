@@ -1,6 +1,7 @@
 import "./global.css";
 import type { Metadata } from "next";
 import { GoogleTagManager } from "@/components/google-tag-manager/google-tag-manager";
+import { MetaPixel } from "@/components/meta-pixel/meta-pixel";
 
 import NavBar from "@/components/nav-bar/nav-bar";
 
@@ -118,6 +119,9 @@ export default async function RootLayout({
       >
         {process.env.NEXT_PUBLIC_GTM_ID && (
           <GoogleTagManager gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
+        )}
+        {process.env.NEXT_PUBLIC_META_PIXEL_ID && (
+          <MetaPixel pixelId={process.env.NEXT_PUBLIC_META_PIXEL_ID} />
         )}
         {children}
       </body>
