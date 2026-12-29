@@ -1412,12 +1412,42 @@ export async function getDiscountCodeById(eventId: string) {
   }
 }
 
+/**
+ * A validator token grants access to the event's validation app (buyer data +
+ * validating tickets), so managing tokens/sessions requires a user of the
+ * event's producer with the validators permission.
+ */
+async function requireEventValidatorsManager(eventId: string) {
+  const session = await getSession();
+  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!can(session.user, "events:validators")) throw new Error("No autorizado.");
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { producerId: true },
+  });
+  if (!event) throw new Error("Evento no encontrado");
+  assertEventBelongsToProducer(event.producerId, session.user);
+  return session;
+}
+
+/** Resolves the token's event from the DB (never trusts a client eventId). */
+async function requireValidatorTokenManager(tokenId: string) {
+  const token = await prisma.validatorToken.findUnique({
+    where: { id: tokenId },
+    select: { eventId: true },
+  });
+  if (!token) throw new Error("Token no encontrado");
+  await requireEventValidatorsManager(token.eventId);
+  return token.eventId;
+}
+
 export async function createValidatorToken(data: {
   token: string;
   notes?: string | null;
   endDate?: Date | null;
   eventId: string;
 }) {
+  await requireEventValidatorsManager(data.eventId);
   try {
     await ValidatorToken.createValidatorToken(data);
     revalidatePath(`/dashboard/evento/${data.eventId}`);
@@ -1427,6 +1457,7 @@ export async function createValidatorToken(data: {
 }
 
 export async function getValidatorSessionsByEvent(eventId: string) {
+  await requireEventValidatorsManager(eventId);
   try {
     return await ValidatorToken.getSessionsByEvent(eventId);
   } catch (error) {
@@ -1459,6 +1490,7 @@ export async function getEventTitle(eventId: string) {
 }
 
 export async function getTokensByEvent(eventId: string) {
+  await requireEventValidatorsManager(eventId);
   try {
     const result = await ValidatorToken.getTokensByEvent(eventId);
     return result;
@@ -1468,6 +1500,7 @@ export async function getTokensByEvent(eventId: string) {
 }
 
 export async function deleteTokenById(tokenId: string) {
+  await requireValidatorTokenManager(tokenId);
   try {
     const result = await ValidatorToken.deleteTokenById(tokenId);
     revalidatePath(`/dashboard`);
@@ -1480,8 +1513,8 @@ export async function deleteTokenById(tokenId: string) {
 export async function updateValidatorToken(
   tokenId: string,
   data: { notes?: string | null; isActive?: boolean },
-  eventId: string
 ) {
+  const eventId = await requireValidatorTokenManager(tokenId);
   try {
     const result = await ValidatorToken.updateValidatorToken(tokenId, data);
     revalidatePath(`/dashboard/evento/${eventId}/validadores`);

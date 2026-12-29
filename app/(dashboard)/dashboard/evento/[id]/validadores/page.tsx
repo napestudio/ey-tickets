@@ -37,7 +37,7 @@ export default async function Validators({
         </Button>
         <NewTokenDialog eventId={id} />
       </div>
-      <ValidatorsTable tokens={tokens ?? []} eventId={id} />
+      <ValidatorsTable tokens={tokens ?? []} />
     </div>
   );
 }

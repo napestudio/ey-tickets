@@ -129,7 +129,8 @@ export const getSingleEvent = cache(async (eventId: string) => {
           },
         },
       },
-      validatorToken: true,
+      // Never include validatorToken: tokens grant access to the validation app.
+      // Read them only through the authorized getTokensByEvent action.
     },
   });
 });
@@ -216,7 +217,8 @@ export const getEventById = cache(async (eventId: string) => {
       discountCode: {
         where: { status: { not: "DELETED" } },
       },
-      validatorToken: true,
+      // Never include validatorToken: tokens grant access to the validation app.
+      // Read them only through the authorized getTokensByEvent action.
     },
   });
 
