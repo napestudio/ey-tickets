@@ -59,21 +59,14 @@ export default function SearchPanel({
     [eventId, sessionId, autoLoad, onlyInvitations, excludeInvitations, onlyValidatedBySession],
   );
 
-  // Auto-load on mount when autoLoad is enabled
+  // Debounced search on query change. With autoLoad, an empty query (mount, or
+  // the user clearing the input) loads the full list right away.
   useEffect(() => {
-    if (autoLoad) {
-      void runSearch("", 1);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Debounced search on query change (skip on mount when autoLoad handled it)
-  useEffect(() => {
-    if (autoLoad && query === "") return;
+    const delay = autoLoad && query === "" ? 0 : 300;
     const timer = setTimeout(() => {
       void runSearch(query, 1);
       setPage(1);
-    }, 300);
+    }, delay);
     return () => clearTimeout(timer);
   }, [query, runSearch, autoLoad]);
 

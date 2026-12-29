@@ -1,58 +1,33 @@
 "use client";
+import { useSecondsUntil } from "@/hooks/use-seconds-until";
 import { expireOrder } from "@/lib/actions";
+import { ORDER_PAYMENT_WINDOW_MS } from "@/lib/constants";
 import { Order } from "@/types/order";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
 
 export default function OrderTimeOut({ order }: { order: Order }) {
-  const [timeLeft, setTimeLeft] = useState<number>(0);
-  const [isClientSide, setIsClientSide] = useState<boolean>(false);
   const orderId = order.id;
+  const deadline = new Date(order.createdAt).getTime() + ORDER_PAYMENT_WINDOW_MS;
+  const timeLeft = useSecondsUntil(deadline);
 
-  const calculateTimeLeft = useCallback(() => {
-    const fifteenMinutes = 15 * 60 * 1000;
-    const deadline = new Date(order.createdAt).getTime() + fifteenMinutes;
-    const now = new Date().getTime();
-    const timeLeft = deadline - now;
-
-    if (timeLeft <= 0) {
-      if (order.status === "PENDING") {
-        expireOrder(orderId as string);
-      }
-      return 0;
+  // Once the countdown reaches zero, expire the pending order server-side
+  // (expireOrder revalidates the page, which then shows it as expired).
+  useEffect(() => {
+    if (timeLeft === 0 && order.status === "PENDING" && orderId) {
+      void expireOrder(orderId);
     }
-    return Math.max(Math.floor(timeLeft / 1000), 0);
-  }, [order.createdAt, order.status, orderId]);
+  }, [timeLeft, order.status, orderId]);
 
-  useEffect(() => {
-    setIsClientSide(true);
-    setTimeLeft(calculateTimeLeft());
-  }, [calculateTimeLeft]);
-
-  useEffect(() => {
-    if (!isClientSide) return;
-
-    const timer = setInterval(() => {
-      const newTimeLeft = calculateTimeLeft();
-      setTimeLeft(newTimeLeft);
-
-      if (newTimeLeft <= 0) {
-        clearInterval(timer);
-      }
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [isClientSide, calculateTimeLeft]);
+  // The clock only exists on the client (null during server render/hydration).
+  if (timeLeft === null) {
+    return <span>Cargando...</span>;
+  }
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
   const formattedTime = `${minutes.toString().padStart(2, "0")}:${seconds
     .toString()
     .padStart(2, "0")}`;
-
-  // RARO ESTO
-  if (!isClientSide) {
-    return <span>Cargando...</span>;
-  }
 
   return (
     <div className="flex max-2-md mx-auto justify-center text-white">

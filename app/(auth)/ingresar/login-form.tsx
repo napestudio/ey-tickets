@@ -15,7 +15,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { inputClass } from "@/components/website/Contactform";
 
 const formSchema = z.object({
@@ -46,14 +46,14 @@ export default function LoginForm() {
     },
   });
 
-  useEffect(() => {
-    const errorParam = searchParams.get("error");
-    if (errorParam) {
-      setFormError(
-        responseTxt[errorParam] ?? "No se pudo iniciar sesión. Intentá de nuevo."
-      );
-    }
-  }, [searchParams]);
+  // Errors from a failed sign-in come back in the URL (?error=...). They're
+  // derived on render, and hidden while a new attempt is in flight.
+  const errorParam = searchParams.get("error");
+  const urlError = errorParam
+    ? (responseTxt[errorParam] ??
+      "No se pudo iniciar sesión. Intentá de nuevo.")
+    : null;
+  const shownError = isLoading ? formError : (formError ?? urlError);
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
     setIsLoading(true);
@@ -121,9 +121,9 @@ export default function LoginForm() {
             </FormItem>
           )}
         />
-        {formError && (
+        {shownError && (
           <p className="text-sm font-medium text-red-400" role="alert">
-            {formError}
+            {shownError}
           </p>
         )}
         <div className="flex items-center gap-2">

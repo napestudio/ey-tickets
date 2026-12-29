@@ -1,15 +1,9 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import EventInfo from "./event-info";
 import TokenForm from "./token-form";
 import { ValidatorSessionDeviceData } from "@/types/validators";
-
-const getStorageKey = (eventId: string) => `validator_session_${eventId}`;
-
-type StoredSession = {
-  sessionId: string;
-  expiresAt: string;
-};
+import { useValidatorSession } from "./use-validator-session";
 
 function collectDeviceData(): ValidatorSessionDeviceData {
   return {
@@ -26,23 +20,9 @@ export default function ValidatorsPageHandler({
 }: {
   eventId: string;
 }) {
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const { sessionId, saveSession } = useValidatorSession(eventId);
   const [dialogError, setDialogError] = useState<string>("");
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isCheckingStorage, setIsCheckingStorage] = useState<boolean>(true);
-
-  useEffect(() => {
-    const stored = localStorage.getItem(getStorageKey(eventId));
-    if (stored) {
-      const parsed = JSON.parse(stored) as StoredSession;
-      if (new Date(parsed.expiresAt) > new Date()) {
-        setSessionId(parsed.sessionId);
-      } else {
-        localStorage.removeItem(getStorageKey(eventId));
-      }
-    }
-    setIsCheckingStorage(false);
-  }, [eventId]);
 
   const loadValidatorByToken = async (token: string) => {
     setIsLoading(true);
@@ -71,11 +51,7 @@ export default function ValidatorsPageHandler({
         expiresAt: string;
       };
 
-      localStorage.setItem(
-        getStorageKey(eventId),
-        JSON.stringify({ sessionId: newSessionId, expiresAt })
-      );
-      setSessionId(newSessionId);
+      saveSession({ sessionId: newSessionId, expiresAt });
     } catch {
       setDialogError("Error de conexión. Intentá nuevamente.");
     } finally {
@@ -83,7 +59,8 @@ export default function ValidatorsPageHandler({
     }
   };
 
-  if (isCheckingStorage) return null;
+  // Still reading localStorage (server render / hydration).
+  if (sessionId === undefined) return null;
 
   return (
     <>

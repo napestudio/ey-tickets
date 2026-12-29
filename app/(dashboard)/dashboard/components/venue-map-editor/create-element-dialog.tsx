@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useVenueEditorStore } from "./use-venue-editor-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -119,20 +119,27 @@ export function CreateElementDialog({ type, onClose }: CreateElementDialogProps)
 
   // ROW
   const [rowLabel, setRowLabel] = useState("A");
-  const [startNumber, setStartNumber] = useState(1);
-  const [seatCount, setSeatCount] = useState(10);
   const [seatPattern, setSeatPattern] = useState<"ALL" | "ODD" | "EVEN">("ALL");
+  // Auto-suggested from rowLabel + seatPattern (on init and whenever either
+  // changes via its handler below); the user can still override it.
+  const [startNumber, setStartNumber] = useState(() =>
+    isRow ? getNextStartNumber(elements, "A", "ALL") : 1,
+  );
+  const [seatCount, setSeatCount] = useState(10);
   const [orderDirection, setOrderDirection] = useState<"ASC" | "DESC">("ASC");
 
   // TABLE
   const [tableCapacity, setTableCapacity] = useState(4);
 
-  // Auto-suggest startNumber when rowLabel or seatPattern changes
-  useEffect(() => {
-    if (!isRow) return;
-    const next = getNextStartNumber(elements, rowLabel, seatPattern);
-    setStartNumber(next);
-  }, [rowLabel, seatPattern, isRow, elements]);
+  function handleRowLabelChange(next: string) {
+    setRowLabel(next);
+    setStartNumber(getNextStartNumber(elements, next, seatPattern));
+  }
+
+  function handleSeatPatternChange(next: "ALL" | "ODD" | "EVEN") {
+    setSeatPattern(next);
+    setStartNumber(getNextStartNumber(elements, rowLabel, next));
+  }
 
   const sectorRequired = canHaveSector && sectors.length > 0 && !sectorId;
   const conflict =
@@ -227,7 +234,7 @@ export function CreateElementDialog({ type, onClose }: CreateElementDialogProps)
                   <Input
                     value={rowLabel}
                     placeholder="A"
-                    onChange={(e) => setRowLabel(e.target.value)}
+                    onChange={(e) => handleRowLabelChange(e.target.value)}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -247,7 +254,7 @@ export function CreateElementDialog({ type, onClose }: CreateElementDialogProps)
                   <Select
                     value={seatPattern}
                     onValueChange={(v) =>
-                      setSeatPattern(v as "ALL" | "ODD" | "EVEN")
+                      handleSeatPatternChange(v as "ALL" | "ODD" | "EVEN")
                     }
                   >
                     <SelectTrigger>

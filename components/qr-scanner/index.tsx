@@ -28,7 +28,6 @@ export default function QrScannerComponent({
       document.body.classList.add("no-scroll");
     } else {
       document.body.classList.remove("no-scroll");
-      setScanResult(null);
     }
     if (videoRef.current && isOpen) {
       const qrScanner = new QrScanner(
@@ -184,7 +183,11 @@ export default function QrScannerComponent({
       <div className="fixed w-full left-0  bottom-0 py-4 px-6">
         <Button
           className="py-8  mx-auto shadow-sm shadow-white/50 bg-ey-turquoise hover:bg-ey-turquoise/50 cursor-pointer text-2xl text-neutral-900 font-bold transition-colors w-full"
-          onClick={() => setIsOpen(true)}
+          onClick={() => {
+            // Clear the previous scan's result before showing the camera.
+            setScanResult(null);
+            setIsOpen(true);
+          }}
         >
           <span className="mr-5">Escanear</span>
           <QrCode />
