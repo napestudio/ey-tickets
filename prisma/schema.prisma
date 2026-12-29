@@ -158,7 +158,7 @@ model ProducerConfiguration {
   id                    String   @id @default(cuid())
   producerId            String   @unique
   serviceCharge         Int?     @default(0)
-  maxValidatorsPerEvent Int?     @default(1)
+  maxValidatorsPerEvent Int?     @default(0)
   maxInvitesPerEvent    Int?     @default(0)
   maxTicketsPerEvent    Int?     @default(0)
   producer              Producer @relation(fields: [producerId], references: [id], onDelete: Cascade)

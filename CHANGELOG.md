@@ -11,6 +11,9 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 ## [Sin publicar]
 
 ### Agregado
+- Pantalla "Detalles y estado" del evento: categoría, edad mínima, restricciones, texto legal, sitio web y estado (no tenían pantalla).
+- Productoras suspendidas o con deuda: el panel queda en solo lectura con un aviso y no se pueden vender entradas (tampoco online) ni crear o modificar eventos. Sí pueden comprar paquetes de tickets y confirmar transferencias de compras ya hechas.
+- Se aplican los límites de la productora: máximo de invitaciones por evento y de validadores activos por evento (0 = sin límite).
 - Vinculación de cuentas de MercadoPago por OAuth ("Vincular con MercadoPago"), dormida hasta cargar las credenciales de la app (PR #157).
 - Página "Versión" en Configuración (solo visible en desarrollo) con versión, commit, rama y última migración.
 - `CHANGELOG.md` y versionado semántico desde `0.1.0`.
@@ -25,6 +28,9 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido
+- Cancelar una entrada libera su lugar en el stock del tipo de entrada (y lo reabre si estaba agotado) y libera el asiento si tenía.
+- Reportes para superadmin: ahora lista y muestra los eventos de todas las productoras.
+- Perfil: el rol Manager se muestra con su nombre.
 - Mapa de asientos del comprador: se ve igual que en el editor (filas separadas, mesas, escenario, entrada y salida, precios por sector) y sin errores. Todavía no está conectado a la compra.
 - Pausar/activar/eliminar un tipo de entrada desde la pantalla de Entradas ahora refresca la tarjeta (revalidaba `/dashboard/evento/undefined`) y el aviso de éxito solo aparece si la acción salió bien.
 
@@ -45,6 +51,7 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Los tokens de MercadoPago ya no llegan al navegador; auth en las server actions de pago; el monto del checkout se calcula en el servidor (PR #157).
 
 ### Pasos de deploy
+0. Las migraciones nuevas de esta versión se aplican con el `pnpm db:deploy` del paso 5 (incluye `20261230000100_producer_limits_zero_means_unlimited`: pasa los límites por defecto a 0 = sin límite, para que nadie quede bloqueado).
 1. Pasar la base de producción a migraciones (una sola vez): seguir la sección "Migraciones de base de datos" de `CLAUDE.md` (verificar diff → `migrate resolve --applied 20261229000000_baseline`). **No** correr todavía `pnpm db:deploy`.
 2. Crear los índices sin bloquear escrituras, en horario de poco tráfico: `psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/manual/20261229175406_add_dashboard_hot_path_indexes.concurrently.sql` (`DIRECT_URL` = host de Neon **sin** `-pooler`; nunca con `--single-transaction`). La última consulta del script debe devolver 0 filas (si no, ver skill `prisma-migrations`).
 3. **Antes de migrar, que no haya pagos de MercadoPago en curso** con los métodos viejos: después de la migración el webhook ya no puede verificarlos (no queda token) y esas órdenes no emitirían entradas. Chequear que esto dé 0 (o esperar a que venzan): `SELECT count(*) FROM orders o JOIN payment_methods pm ON pm.id = o."paymentMethodId" WHERE pm.type = 'DIGITAL' AND o.status = 'PENDING' AND o."createdAt" > now() - interval '2 hours';`

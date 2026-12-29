@@ -84,6 +84,27 @@ export async function getOrderTicketsByEvent(eventId: string) {
   });
 }
 
+/** Tickets issued per purchased unit: one per event date, doubled for 2x1. */
+export function ticketsPerUnit(ticketType: { dates: string | null; buyGet: number | null }): number {
+  let dates = 1;
+  try {
+    const parsed: unknown = ticketType.dates ? JSON.parse(ticketType.dates) : null;
+    if (Array.isArray(parsed) && parsed.length > 0) dates = parsed.length;
+  } catch {
+    dates = 1;
+  }
+  return dates * (ticketType.buyGet === 2 ? 2 : 1);
+}
+
+/**
+ * Cancels one issued ticket (QR) and gives back what it held:
+ * - its seat goes back to AVAILABLE;
+ * - Order.quantity is recomputed as the units that still have active tickets
+ *   (ceil(active / ticketsPerUnit)), so the ticket type gets the place back
+ *   (stock math sums Order.quantity of PAID orders);
+ * - a SOLDOUT ticket type with room again goes back to ACTIVE.
+ * Order.totalPrice is not touched (refunds are tracked in CanceledTicketOrder).
+ */
 export async function cancelTicketOrder(
   ticketOrderId: string,
   canceledById: string,
@@ -94,7 +115,7 @@ export async function cancelTicketOrder(
   return await prisma.$transaction(async (tx) => {
     const ticket = await tx.ticketOrder.findUnique({
       where: { id: ticketOrderId },
-      select: { id: true, status: true, orderId: true },
+      select: { id: true, status: true, orderId: true, seat: { select: { id: true } } },
     });
 
     if (!ticket) {
@@ -120,6 +141,47 @@ export async function cancelTicketOrder(
         canceledById,
       },
     });
+
+    if (ticket.seat) {
+      await tx.seat.update({
+        where: { id: ticket.seat.id },
+        data: { status: "AVAILABLE", ticketOrderId: null, heldUntil: null },
+      });
+    }
+
+    const order = await tx.order.findUnique({
+      where: { id: ticket.orderId },
+      select: {
+        quantity: true,
+        ticketTypeId: true,
+        ticketType: { select: { dates: true, buyGet: true, status: true, quantity: true } },
+      },
+    });
+    if (order) {
+      const activeTickets = await tx.ticketOrder.count({
+        where: { orderId: ticket.orderId, status: { not: "CANCELED" } },
+      });
+      const remainingUnits = Math.ceil(activeTickets / ticketsPerUnit(order.ticketType));
+      if (remainingUnits < order.quantity) {
+        await tx.order.update({
+          where: { id: ticket.orderId },
+          data: { quantity: remainingUnits },
+        });
+
+        if (order.ticketType.status === "SOLDOUT") {
+          const sold = await tx.order.aggregate({
+            _sum: { quantity: true },
+            where: { ticketTypeId: order.ticketTypeId, status: "PAID" },
+          });
+          if ((sold._sum.quantity ?? 0) < order.ticketType.quantity) {
+            await tx.ticketType.update({
+              where: { id: order.ticketTypeId },
+              data: { status: "ACTIVE" },
+            });
+          }
+        }
+      }
+    }
 
     return { success: true };
   });
@@ -245,40 +307,6 @@ export async function getTicketOrdersByEventId(eventId: string) {
       event: { select: { title: true } },
     },
   });
-}
-
-export async function getUsedInvitesByProducer(
-  producerId: string,
-): Promise<number> {
-  const events = await prisma.event.findMany({
-    where: { producerId },
-    select: {
-      orders: {
-        where: {
-          isInvitation: true,
-        },
-        select: {
-          quantity: true,
-        },
-      },
-    },
-  });
-
-  const totalInvites = events
-    .flatMap((e) => e.orders)
-    .reduce((acc, order) => acc + order.quantity, 0);
-  return totalInvites;
-}
-
-export async function getMaxInvitesPerEvent(
-  producerId: string,
-): Promise<number> {
-  const config = await prisma.producerConfiguration.findUnique({
-    where: { producerId },
-    select: { maxInvitesPerEvent: true },
-  });
-
-  return config?.maxInvitesPerEvent ?? 0;
 }
 
 export async function getTicketOrderById(id: string) {

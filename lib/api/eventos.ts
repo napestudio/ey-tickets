@@ -292,6 +292,27 @@ export type EventHeader = NonNullable<
   Prisma.PromiseReturnType<typeof getEventHeader>
 >;
 
+/** Fields edited in /dashboard/evento/[id]/detalles (no UI elsewhere). */
+export async function getEventDetailsForEdit(eventId: string) {
+  return prisma.event.findUnique({
+    where: { id: eventId },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      category: true,
+      ageRestriction: true,
+      restrictions: true,
+      legalText: true,
+      website: true,
+    },
+  });
+}
+
+export type EventDetailsForEdit = NonNullable<
+  Prisma.PromiseReturnType<typeof getEventDetailsForEdit>
+>;
+
 /** Event hub (evento/[id]) loader — same query as getEventHeader. */
 export const getEventForOverview = getEventHeader;
 
@@ -311,7 +332,7 @@ export const getEventForSale = cache(async (eventId: string) => {
       producerId: true,
       dates: true,
       producer: {
-        select: { configuration: { select: { serviceCharge: true } } },
+        select: { email: true, configuration: { select: { serviceCharge: true } } },
       },
       ticketTypes: { where: { status: { not: "DELETED" } } },
       discountCode: { where: { status: { not: "DELETED" } } },

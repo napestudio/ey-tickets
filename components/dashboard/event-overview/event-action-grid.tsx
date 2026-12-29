@@ -7,6 +7,7 @@ import {
   Image,
   Pencil,
   Receipt,
+  Settings2,
   ShieldCheck,
   ShoppingCart,
   Tag,
@@ -33,6 +34,13 @@ const ACTION_ITEMS: ActionItem[] = [
     icon: Pencil,
     label: "Editar evento",
     description: "Actualizá los datos del evento",
+    ownerOnly: true,
+  },
+  {
+    href: (id) => `/dashboard/evento/${id}/detalles`,
+    icon: Settings2,
+    label: "Detalles y estado",
+    description: "Categoría, restricciones, texto legal y estado",
     ownerOnly: true,
   },
   {

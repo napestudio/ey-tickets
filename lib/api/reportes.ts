@@ -522,9 +522,10 @@ export async function getEventDetailedStatsForMember(
 
 // ─── Event list for reports index ─────────────────────────────────────────────
 
-export async function getEventListForReports(producerId: string) {
+/** Events of a producer; `null` = every producer (SUPERADMIN). */
+export async function getEventListForReports(producerId: string | null) {
   return prisma.event.findMany({
-    where: { producerId, status: { not: "DELETED" } },
+    where: { ...(producerId ? { producerId } : {}), status: { not: "DELETED" } },
     select: {
       id: true,
       title: true,

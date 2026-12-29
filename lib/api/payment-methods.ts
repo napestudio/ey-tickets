@@ -177,7 +177,7 @@ export async function assignPaymentMethodsToEvent({
     })),
   });
 
-  revalidatePath(`/dashboard/events/${eventId}`);
+  revalidatePath(`/dashboard/evento/${eventId}`, "layout");
   return { success: true };
 }
 
@@ -204,7 +204,7 @@ export async function unassignPaymentMethodFromEvent({
 
   await prisma.eventPayment.delete({ where: { id: existing.id } });
 
-  revalidatePath(`/dashboard/events/${eventId}`);
+  revalidatePath(`/dashboard/evento/${eventId}`, "layout");
   return { success: true };
 }
 

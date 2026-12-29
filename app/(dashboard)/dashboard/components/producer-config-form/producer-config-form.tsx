@@ -11,6 +11,7 @@ import {
   FormControl,
   FormField,
   FormItem,
+  FormDescription,
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
@@ -21,7 +22,7 @@ import { updateProducerConfigurationAction } from "@/lib/actions";
 
 const FormSchema = z.object({
   serviceCharge: z.coerce.number().min(0).optional().default(0),
-  maxValidatorsPerEvent: z.coerce.number().min(0).optional().default(1),
+  maxValidatorsPerEvent: z.coerce.number().min(0).optional().default(0),
   maxInvitesPerEvent: z.coerce.number().min(0).optional().default(0),
 });
 
@@ -45,7 +46,7 @@ export default function ProducerConfigForm({ producerId, configuration }: Props)
     resolver: zodResolver(FormSchema),
     defaultValues: {
       serviceCharge: configuration?.serviceCharge ?? 0,
-      maxValidatorsPerEvent: configuration?.maxValidatorsPerEvent ?? 1,
+      maxValidatorsPerEvent: configuration?.maxValidatorsPerEvent ?? 0,
       maxInvitesPerEvent: configuration?.maxInvitesPerEvent ?? 0,
     },
   });
@@ -97,6 +98,9 @@ export default function ProducerConfigForm({ producerId, configuration }: Props)
                   <FormControl>
                     <Input type="number" min={0} {...field} />
                   </FormControl>
+                  <FormDescription>
+                    Tokens de validador activos por evento. 0 = sin límite.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -110,6 +114,9 @@ export default function ProducerConfigForm({ producerId, configuration }: Props)
                   <FormControl>
                     <Input type="number" min={0} {...field} />
                   </FormControl>
+                  <FormDescription>
+                    Entradas de invitación por evento. 0 = sin límite.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

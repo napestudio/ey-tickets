@@ -24,6 +24,28 @@ import {
 
 const UNAUTHORIZED = "No autorizado.";
 
+/**
+ * Producers in these states keep a read-only dashboard: no sales, no new
+ * events/ticket types/codes/etc. (decision 2026-12-30). Buying stock packages
+ * and confirming transfers of purchases already made stay allowed.
+ */
+const BLOCKED_PRODUCER_STATUSES = new Set(["SUSPENDED", "IN_DEBT", "DELETED"]);
+export const PRODUCER_BLOCKED_MESSAGE =
+  "Tu productora está suspendida: el panel está en modo solo lectura. Contactá a EYTickets.";
+
+export function isProducerBlocked(status: string | null | undefined): boolean {
+  return !!status && BLOCKED_PRODUCER_STATUSES.has(status);
+}
+
+export function assertProducerOperational(user: {
+  isSuperAdmin: boolean;
+  producerStatus: string | null;
+}): void {
+  if (!user.isSuperAdmin && isProducerBlocked(user.producerStatus)) {
+    throw new Error(PRODUCER_BLOCKED_MESSAGE);
+  }
+}
+
 export type AuthedSession = Session & {
   user: Session["user"] & { id: string };
 };
@@ -37,6 +59,8 @@ export async function requireUser(): Promise<AuthedSession> {
 export async function requirePermission(permission: Permission): Promise<AuthedSession> {
   const session = await requireUser();
   if (!can(session.user, permission)) throw new Error(UNAUTHORIZED);
+  // Anything that is not a read is a mutation: blocked for suspended producers.
+  if (!permission.endsWith(":view")) assertProducerOperational(session.user);
   return session;
 }
 
@@ -48,6 +72,7 @@ export async function requireProducerAdmin(): Promise<{
   const session = await requireUser();
   const { producerId, role, isSuperAdmin } = session.user;
   if (!producerId || (!isSuperAdmin && !isOrgAdmin(role))) throw new Error(UNAUTHORIZED);
+  assertProducerOperational(session.user);
   return { session, producerId };
 }
 

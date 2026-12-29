@@ -87,6 +87,7 @@ export const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   { pattern: /^\/dashboard\/nuevo-evento$/, requires: "events:create" },
   // Sub-rutas de evento — específicas antes que la raíz del evento
   { pattern: /^\/dashboard\/evento\/[^/]+\/editar(\/.*)?$/, requires: "events:edit" },
+  { pattern: /^\/dashboard\/evento\/[^/]+\/detalles(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/mapa(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/vender-entrada(\/.*)?$/, requires: "events:sell" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/validadores(\/.*)?$/, requires: "events:validators" },

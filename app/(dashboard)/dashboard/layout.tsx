@@ -12,6 +12,8 @@ import { getProducerAvailableStock } from "@/lib/api/ticket-stock";
 import UserVerificationToast from "./components/user-verification-toast/user-verification-toast";
 import MercadoPagoRelinkBanner from "./components/mercadopago-relink-banner/mercadopago-relink-banner";
 import { can } from "@/lib/permissions";
+import { isProducerBlocked } from "@/lib/auth/action-guards";
+import ProducerSuspendedBanner from "./components/producer-suspended-banner/producer-suspended-banner";
 
 export const metadata: Metadata = {
   title: "Eytickets | Administración",
@@ -63,6 +65,10 @@ export default async function DashboardLayout({
           </div>
           <div className="flex flex-col md:ml-55 lg:ml-60  flex-1 pb-12 md:pl-10 min-w-0">
             {!session.user.emailVerified && <UserVerificationToast />}
+            {!session.user.isSuperAdmin &&
+              isProducerBlocked(session.user.producerStatus) && (
+                <ProducerSuspendedBanner />
+              )}
             {producer?.mercadoPagoRelinkRequired &&
               can(session.user, "payment-methods:view") && (
                 <MercadoPagoRelinkBanner />
