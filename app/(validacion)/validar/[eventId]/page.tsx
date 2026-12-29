@@ -18,7 +18,7 @@ export default async function ValidatorPage({
     <div className="dark w-full flex flex-col bg-neutral-900">
       <ValidatorsNavbar eventId={eventId} />
       <div className="w-137.5 max-w-[95vw] mx-auto h-full">
-        <ValidatorsPageHandler eventId={eventId} />;
+        <ValidatorsPageHandler eventId={eventId} />
       </div>
     </div>
   );

@@ -3,30 +3,20 @@ import Logo from "@/components/ui/Logo";
 import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
 import { revokeValidatorSession } from "@/lib/actions";
-import { useState, useEffect } from "react";
-
-const getStorageKey = (eventId: string) => `validator_session_${eventId}`;
+import { useState } from "react";
+import { useValidatorSession } from "./use-validator-session";
 
 export default function ValidatorsNavbar({ eventId }: { eventId: string }) {
   const [isLoading, setIsLoading] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
-
-  useEffect(() => {
-    const stored = localStorage.getItem(getStorageKey(eventId));
-    if (stored) {
-      const { expiresAt } = JSON.parse(stored) as { expiresAt: string };
-      setHasSession(new Date(expiresAt) > new Date());
-    }
-  }, [eventId]);
+  const { sessionId, clearSession } = useValidatorSession(eventId);
+  const hasSession = Boolean(sessionId);
 
   const handleLogout = async () => {
     setIsLoading(true);
     try {
-      const stored = localStorage.getItem(getStorageKey(eventId));
-      if (stored) {
-        const { sessionId } = JSON.parse(stored) as { sessionId: string };
+      if (sessionId) {
         await revokeValidatorSession(sessionId);
-        localStorage.removeItem(getStorageKey(eventId));
+        clearSession();
       }
     } finally {
       setIsLoading(false);

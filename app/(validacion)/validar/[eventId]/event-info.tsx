@@ -1,7 +1,8 @@
 "use client";
 import ExportEventAsPDF from "@/components/data-pdf";
 import QrScannerComponent from "@/components/qr-scanner";
-import { getValidatorStats, getEventTitle } from "@/lib/actions";
+import { getEventTitle } from "@/lib/actions";
+import { useValidatorStats } from "@/hooks/use-validator-stats";
 import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,31 +68,33 @@ const VIEW_TITLES: Record<ActiveView, string> = {
 
 export default function EventInfo({ eventId, sessionId }: EventInfoProps) {
   const [eventTitle, setEventTitle] = useState<string>("");
-  const [stats, setStats] = useState<Stats | null>(null);
   const [activeView, setActiveView] = useState<ActiveView | null>(null);
-
-  const fetchStats = useCallback(async () => {
-    if (!sessionId) return;
-    const s = await getValidatorStats(eventId, sessionId);
-    setStats(s);
-  }, [eventId, sessionId]);
+  const { stats, mutate: mutateStats } = useValidatorStats(eventId, sessionId);
 
   useEffect(() => {
-    void fetchStats();
     void getEventTitle(eventId).then((title) => setEventTitle(title ?? ""));
-  }, [eventId, fetchStats]);
+  }, [eventId]);
 
+  // A table action (validate/invalidate from search) refetches the stats.
+  const fetchStats = useCallback(() => {
+    void mutateStats();
+  }, [mutateStats]);
+
+  // A QR scan bumps the counters locally (no request); the periodic refresh
+  // reconciles them with the other devices' scans.
   const incrementValidated = useCallback(() => {
-    setStats((prev) =>
-      prev
-        ? {
-            ...prev,
-            validated: prev.validated + 1,
-            validatedBySession: prev.validatedBySession + 1,
-          }
-        : prev,
+    void mutateStats(
+      (prev) =>
+        prev
+          ? {
+              ...prev,
+              validated: prev.validated + 1,
+              validatedBySession: prev.validatedBySession + 1,
+            }
+          : prev,
+      { revalidate: false },
     );
-  }, []);
+  }, [mutateStats]);
 
   if (!stats) {
     return (
