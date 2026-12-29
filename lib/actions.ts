@@ -2400,15 +2400,6 @@ export async function regenerateSeatsAction(
   return generateSeatsAction(eventVenueId, eventId);
 }
 
-export async function getSeatsForPublicMap(eventId: string) {
-  const eventVenue = await Venues.getEventVenue(eventId);
-  if (!eventVenue) return null;
-  await Seats.releaseExpiredHolds();
-  return serialize(
-    await Seats.getSeatsByEventVenueGrouped(eventVenue.id)
-  );
-}
-
 export async function holdSeatAction(seatId: string) {
   await Seats.releaseExpiredHolds();
   const seat = await Seats.holdSeat(seatId);

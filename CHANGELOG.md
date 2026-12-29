@@ -25,6 +25,7 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido
+- Mapa de asientos del comprador: se ve igual que en el editor (filas separadas, mesas, escenario, entrada y salida, precios por sector) y sin errores. Todavía no está conectado a la compra.
 - Pausar/activar/eliminar un tipo de entrada desde la pantalla de Entradas ahora refresca la tarjeta (revalidaba `/dashboard/evento/undefined`) y el aviso de éxito solo aparece si la acción salió bien.
 
 ### Eliminado
