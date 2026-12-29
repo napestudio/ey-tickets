@@ -342,6 +342,7 @@ model TicketType {
   event          Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
   createdBy      User?                 @relation("CreatedTicketTypes", fields: [createdById], references: [id])
 
+  @@index([eventId])
   @@map("ticket_types")
 }
 
@@ -411,6 +412,8 @@ model Order {
   confirmedBy         User?          @relation("TransferOrderConfirmations", fields: [confirmedById], references: [id], onDelete: SetNull)
   tickets             TicketOrder[]
 
+  @@index([eventId, status, isInvitation])
+  @@index([ticketTypeId, status])
   @@map("orders")
 }
 
@@ -441,6 +444,9 @@ model TicketOrder {
   seat             Seat?
 
   @@index([eventId, status])
+  @@index([eventId, createdAt])
+  @@index([orderId])
+  @@index([validatedBy])
   @@map("ticket_orders")
 }
 
@@ -475,6 +481,7 @@ model ValidatorToken {
   event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
   sessions  ValidatorSession[]
 
+  @@index([eventId])
   @@map("validator_tokens")
 }
 
@@ -537,6 +544,7 @@ model DiscountCode {
   event        Event?       @relation(fields: [eventId], references: [id])
   ticketType   TicketType?  @relation(fields: [ticketTypeId], references: [id])
 
+  @@index([eventId])
   @@map("discount_codes")
 }
 
