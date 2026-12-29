@@ -143,6 +143,9 @@ Desde 2026-12-29 el schema se maneja **solo con migraciones** (`prisma/migration
 - **Cambio de schema (local):** editar `prisma/schema.prisma` → `pnpm db:migrate --name <descripcion_en_snake_case>` (= `prisma migrate dev`, crea la shadow DB sola en el Postgres local). Commitear la carpeta de la migración junto con el cambio de schema.
 - **Aplicar en otro entorno (producción/preview):** `pnpm db:deploy` (= `prisma migrate deploy`) con el `DATABASE_URL` de ese entorno. No corre automáticamente en el build de Vercel.
 - **Estado:** `pnpm db:status`.
+- **Guard:** `prisma.config.ts` bloquea `migrate dev`/`migrate reset`/`db push` contra cualquier host que no sea local (o `MIGRATE_DEV_ALLOWED_HOST`, para una branch de Neon de desarrollo). No desactivarlo.
+- **Neon:** el CLI usa `DIRECT_URL ?? DATABASE_URL`; contra Neon setear `DIRECT_URL` al host **sin** `-pooler` (Migrate usa advisory locks que el pooler rompe). El runtime sigue con el `DATABASE_URL` pooled.
+- Índices sobre tablas grandes (sin bloquear escrituras), renombres con `@@map` y cómo probar que no cambian la DB: skill `prisma-migrations`.
 - No editar una migración ya aplicada en alguna base (Prisma guarda su checksum). Si hay que corregir algo, crear una migración nueva.
 - La línea base tiene un ajuste manual al final (`ticket_orders.code` → `DROP NOT NULL`): Prisma genera `Int? @default(autoincrement())` como `SERIAL NOT NULL`, y sin ese ajuste reaplicar las migraciones desde cero no coincide con las bases reales.
 - **Pasar una base existente (creada con `db push`) a migraciones**, una sola vez por base, con el `DATABASE_URL` de esa base:
