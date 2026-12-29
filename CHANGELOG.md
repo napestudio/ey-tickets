@@ -32,6 +32,15 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - **Cobro con Access Token de MercadoPago pegado a mano.** MercadoPago se cobra únicamente con la cuenta vinculada por OAuth. Se borran los métodos de MercadoPago existentes que no estaban vinculados (en producción, todos) y las productoras afectadas ven un aviso para volver a vincular su cuenta. Transferencia y efectivo no cambian.
 
 ### Seguridad
+- Las acciones del panel validan sesión, permiso y que el recurso sea de la productora: eventos (editar, cancelar, borrar, crear), códigos de descuento, usuarios (cambio de rol y baja, con reglas por rol), invitaciones del equipo, datos y configuración de la productora, listados de ventas y exportación, tipos de entrada y mapa del evento. Se eliminaron 14 acciones públicas sin uso y otras 15 dejaron de ser públicas.
+- Las páginas de un evento (`/dashboard/evento/[id]/*`) responden 404 si el evento es de otra productora.
+- Usuarios con rol Vendedor o Manager ya no pueden abrir Configuración → Usuarios ni Métodos de pago.
+- La lista de usuarios ya no envía los hashes de contraseña al navegador.
+- `/dashboard/codigos` solo muestra los códigos de la propia productora (mostraba los de todas).
+- Validadores: un token desactivado ya no permite iniciar sesión y cierra las sesiones abiertas; los tokens se generan con un generador criptográfico; un validador solo puede validar/invalidar entradas de su evento.
+- Regenerar asientos verifica que el evento sea de la productora antes de borrar.
+- Un usuario eliminado queda deslogueado en el próximo pedido.
+- `next.config.ts` ya no declara en `env` variables que no se usaban (`API_KEY`, `GOOGLE_ID`, `GOOGLE_SECRET`, `GOOGLE_MAPS_API_KEY`).
 - Se elimina de la base la columna con los Access Tokens de MercadoPago en texto plano.
 - Los tokens de MercadoPago ya no llegan al navegador; auth en las server actions de pago; el monto del checkout se calcula en el servidor (PR #157).
 

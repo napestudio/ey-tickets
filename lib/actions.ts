@@ -56,6 +56,16 @@ import {
 import { TicketOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { serialize } from "@/lib/serialize";
+import {
+  requireDiscountCodeAccess,
+  requireEventAccess,
+  requireEventVenueAccess,
+  requirePermission,
+  requireProducerAdmin,
+  requireTicketOrdersAccess,
+  requireTicketTypeAccess,
+  requireUser,
+} from "@/lib/auth/action-guards";
 import { jsPDF } from "jspdf";
 import { getSession } from "@/lib/auth/get-session";
 import { SITE_URL } from "@/lib/constants";
@@ -106,30 +116,14 @@ export type Evento = {
   website?: string | null;
 };
 
-export async function createEvent(data: Evento) {
-  let eventId = null;
-  const { producerId, ...rest } = data;
-  const eventEndDate = computeEventEndDate(data.dates);
-  const result = await Eventos.createEvent({
-    ...rest,
-    eventEndDate,
-    producer: { connect: { id: producerId } },
-  } as any);
-  eventId = result.id;
-
-  revalidatePath("/dashboard");
-  revalidatePath("/eventos");
-  revalidatePath("/");
-
-  if (eventId) {
-    redirect(`/dashboard/evento/${eventId}`);
-  }
-}
-
 export async function createEventAndReturnId(
   data: Evento,
 ): Promise<{ eventId: string }> {
-  const { producerId, ...rest } = data;
+  // The producer always comes from the session, never from the client payload.
+  const session = await requirePermission("events:create");
+  const producerId = session.user.producerId;
+  if (!producerId) throw new Error("Sin productora asignada.");
+  const { producerId: _clientProducerId, ...rest } = data;
   const eventEndDate = computeEventEndDate(data.dates);
   const result = await Eventos.createEvent({
     ...rest,
@@ -145,16 +139,18 @@ export async function createEventAndReturnId(
 }
 
 export async function updateEvent(data: Partial<Evento>, eventId: string) {
+  await requireEventAccess(eventId, "events:edit");
+  // Never let the client move the event to another producer.
+  const { producerId: _producerId, ...fields } = data;
   try {
-    const eventEndDate = data.dates
-      ? computeEventEndDate(data.dates)
+    const eventEndDate = fields.dates
+      ? computeEventEndDate(fields.dates)
       : undefined;
     const result = await Eventos.updateEvent(eventId, {
-      ...data,
+      ...fields,
       ...(eventEndDate !== undefined ? { eventEndDate } : {}),
     });
-    revalidatePath(`/dashboard/evento/${result.id}/edit`);
-    revalidatePath(`/dashboard/evento/${result.id}`);
+    revalidatePath(`/dashboard/evento/${result.id}`, "layout");
     revalidatePath(`/eventos/${result.slug}`);
     revalidatePath("/eventos");
     revalidatePath(`/`);
@@ -164,6 +160,7 @@ export async function updateEvent(data: Partial<Evento>, eventId: string) {
 }
 
 export async function cancelEvent(eventId: string) {
+  await requireEventAccess(eventId, "events:edit");
   const data = { status: "CANCELED" };
   try {
     const result = await Eventos.updateEvent(eventId, data as Evento);
@@ -176,6 +173,7 @@ export async function cancelEvent(eventId: string) {
 }
 
 export async function deleteEvent(eventId: string) {
+  await requireEventAccess(eventId, "events:edit");
   try {
     const data = { status: "DELETED" };
     const result = await Eventos.updateEvent(eventId, data as Evento);
@@ -189,41 +187,24 @@ export async function deleteEvent(eventId: string) {
 }
 
 // Para el sitio
-export async function getSingleEventById(eventId: string) {
-  const result = await Eventos.getSingleEvent(eventId);
-  return serialize(result);
-}
-
 export async function getSingleEventBySlug(slug: string) {
   const result = await Eventos.getSingleEventBySlug(slug);
   return serialize(result);
 }
 // Para el dashboard
 export async function getEventById(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   const result = await Eventos.getEventById(eventId);
   return serialize(result);
 }
 export async function getEventForOverview(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   const result = await Eventos.getEventForOverview(eventId);
   return serialize(result);
 }
-export async function getEventsByMemberId(userId: string) {
+async function getEventsByMemberId(userId: string) {
   const result = await Eventos.getEventsByMemberId(userId);
   return serialize(result);
-}
-
-/** @deprecated Use getEventsByMemberId instead */
-export async function getEventsBySellerId(sellerId: string) {
-  return getEventsByMemberId(sellerId);
-}
-
-export async function getEventIdByToken(token: string) {
-  try {
-    const result = await ValidatorToken.getEventByToken(token);
-    return result;
-  } catch (error) {
-    throw new Error("Error");
-  }
 }
 
 // Internal helper, deliberately NOT exported: an exported function in this
@@ -244,7 +225,7 @@ async function getStats({
   }
 }
 
-export async function getOrdersByEvent(eventId: string) {
+async function getOrdersByEvent(eventId: string) {
   try {
     const result = await Orders.getOrdersByEvent(eventId);
     return serialize(result);
@@ -253,7 +234,7 @@ export async function getOrdersByEvent(eventId: string) {
   }
 }
 
-export async function getOrderTicketsByEvent(eventId: string) {
+async function getOrderTicketsByEvent(eventId: string) {
   try {
     const result = await TicketOrders.getOrderTicketsByEvent(eventId);
     return serialize(result);
@@ -261,7 +242,7 @@ export async function getOrderTicketsByEvent(eventId: string) {
     throw new Error("Error GET order tickets");
   }
 }
-export async function getTicketOrdersByEventId(eventId: string) {
+async function getTicketOrdersByEventId(eventId: string) {
   try {
     const result = await TicketOrders.getTicketOrdersByEventId(eventId);
     const response = {
@@ -276,7 +257,7 @@ export async function getTicketOrdersByEventId(eventId: string) {
   }
 }
 
-export async function getTicketTypesByEventId(eventId: string) {
+async function getTicketTypesByEventId(eventId: string) {
   try {
     const result = await TicketTypes.getTicketTypesByEventId(eventId);
     return serialize(result);
@@ -286,6 +267,7 @@ export async function getTicketTypesByEventId(eventId: string) {
 }
 
 export async function getTicketTypesWithStatsByEventId(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   try {
     return serialize(await TicketTypes.getTicketTypesWithStatsByEventId(eventId));
   } catch (error) {
@@ -293,16 +275,8 @@ export async function getTicketTypesWithStatsByEventId(eventId: string) {
   }
 }
 
-export async function getTyicketTypeById(ticketTypeId: string) {
-  try {
-    const result = await TicketTypes.getTicketTypesById(ticketTypeId);
-    return serialize(result);
-  } catch (error) {
-    throw new Error("Error en getTicketTypesByEventId");
-  }
-}
-
 export async function getTicketTypeWithSoldCount(ticketTypeId: string) {
+  await requireTicketTypeAccess(ticketTypeId, "events:view");
   try {
     return serialize(await TicketTypes.getTicketTypeWithSoldCount(ticketTypeId));
   } catch (error) {
@@ -314,7 +288,7 @@ export async function getTicketTypeWithSoldCount(ticketTypeId: string) {
   }
 }
 
-export async function getRemainingTicketsByProducer(producerId: string) {
+async function getRemainingTicketsByProducer(producerId: string) {
   try {
     const result = await TicketTypes.getRemainingTicketsByProducer(producerId);
     return result;
@@ -327,6 +301,7 @@ export async function getRemainingTicketsForEvent(
   eventId: string,
   producerId: string,
 ) {
+  await requireEventAccess(eventId, "events:view");
   try {
     return await TicketStock.getRemainingTicketsForEvent(eventId, producerId);
   } catch (error) {
@@ -334,7 +309,7 @@ export async function getRemainingTicketsForEvent(
   }
 }
 
-export async function getMaxInvitesPerEvent(producerId: string) {
+async function getMaxInvitesPerEvent(producerId: string) {
   try {
     const result = await TicketOrders.getMaxInvitesPerEvent(producerId);
     return result;
@@ -343,7 +318,7 @@ export async function getMaxInvitesPerEvent(producerId: string) {
   }
 }
 
-export async function getUsedInvitesByProducer(producerId: string) {
+async function getUsedInvitesByProducer(producerId: string) {
   try {
     const result = await TicketOrders.getUsedInvitesByProducer(producerId);
     return result;
@@ -446,6 +421,7 @@ export async function adjustTicketStock(
 }
 
 export async function getTicketStockMovements(ticketTypeId: string) {
+  await requireTicketTypeAccess(ticketTypeId, "events:view");
   return TicketTypes.getStockMovementsByTicketType(ticketTypeId);
 }
 
@@ -782,21 +758,24 @@ export async function expireOrder(orderId: string) {
 }
 
 export async function getAllUsersByProducerId(producerId: string) {
+  const session = await requirePermission("users:view");
+  if (!session.user.isSuperAdmin && session.user.producerId !== producerId) {
+    throw new Error("No autorizado.");
+  }
   try {
     const result = await Users.getUsersByProducerId(producerId);
     return result;
   } catch (error) {}
 }
 
-/** @deprecated Use getAllUsersByProducerId instead */
-export async function getAllUsersByClientId(producerId: string) {
-  return getAllUsersByProducerId(producerId);
-}
-
 export async function getUsersByType(
   producerId: string,
   role: OrganizationRole,
 ) {
+  const session = await requirePermission("settings:view");
+  if (!session.user.isSuperAdmin && session.user.producerId !== producerId) {
+    throw new Error("No autorizado.");
+  }
   try {
     const result = await Users.getUsersByProducerAndRole(producerId, role);
     return result;
@@ -805,14 +784,7 @@ export async function getUsersByType(
   }
 }
 
-export async function getAllUsersButAdmins() {
-  try {
-    const result = await Users.getAllUsers();
-    return result;
-  } catch (error) {}
-}
-
-export async function updateUser(data: any, userEmail: string) {
+async function updateUser(data: any, userEmail: string) {
   try {
     const result = await Users.updateUser(data, userEmail);
     revalidatePath(`/dashboard/evento/${result.id}`);
@@ -821,7 +793,7 @@ export async function updateUser(data: any, userEmail: string) {
   }
 }
 
-export async function updateUserById(data: Partial<User>, userId: string) {
+async function updateUserById(data: Partial<User>, userId: string) {
   try {
     const result = await Users.updateUserById(data, userId);
     revalidatePath(`/dashboard/configuracion/usuarios/`);
@@ -831,7 +803,53 @@ export async function updateUserById(data: Partial<User>, userId: string) {
   }
 }
 
+const ROLE_RANK: Record<OrganizationRole, number> = {
+  OWNER: 4,
+  ADMIN: 3,
+  MANAGER: 2,
+  SELLER: 1,
+};
+
+/** Same rule the invite dialog shows: OWNER → ADMIN/MANAGER/SELLER, ADMIN → MANAGER/SELLER. */
+function canAssignRole(
+  actorRole: string | null,
+  isSuperAdmin: boolean,
+  role: OrganizationRole,
+): boolean {
+  if (isSuperAdmin) return true;
+  if (actorRole === "OWNER") return role !== "OWNER";
+  if (actorRole === "ADMIN") return role === "MANAGER" || role === "SELLER";
+  return false;
+}
+
+/**
+ * OWNER/ADMIN managing another member of THEIR producer, with a lower role
+ * (an ADMIN cannot touch an OWNER/ADMIN) and never themselves. With
+ * `newRole`, also checks the role can be assigned.
+ */
+async function requireMemberManagement(userId: string, newRole?: OrganizationRole) {
+  const { session, producerId } = await requireProducerAdmin();
+  if (userId === session.user.id) throw new Error("No podés modificar tu propio usuario.");
+  const member = await prisma.producerMember.findUnique({
+    where: { userId },
+    select: { producerId: true, role: true, user: { select: { email: true } } },
+  });
+  if (!member || member.producerId !== producerId) throw new Error("Usuario no encontrado.");
+  const { role: actorRole, isSuperAdmin } = session.user;
+  if (!isSuperAdmin) {
+    const actorRank = actorRole && actorRole !== "SUPERADMIN" ? ROLE_RANK[actorRole] : 0;
+    if (ROLE_RANK[member.role] >= actorRank) {
+      throw new Error("No podés modificar a un usuario con ese rol.");
+    }
+  }
+  if (newRole && !canAssignRole(actorRole, isSuperAdmin, newRole)) {
+    throw new Error("No podés asignar ese rol.");
+  }
+  return { email: member.user.email };
+}
+
 export async function updateUserRole(userId: string, role: OrganizationRole) {
+  await requireMemberManagement(userId, role);
   try {
     await Users.updateUserRole(userId, role);
     revalidatePath(`/dashboard/configuracion/usuarios/`);
@@ -840,9 +858,11 @@ export async function updateUserRole(userId: string, role: OrganizationRole) {
   }
 }
 
-export async function deleteUser(userId: string, userEmail: string) {
+export async function deleteUser(userId: string, _clientEmail: string) {
+  // The email used to clean up invitations comes from the DB, not the client.
+  const target = await requireMemberManagement(userId);
   try {
-    const result = await Users.deleteUser(userId, userEmail);
+    const result = await Users.deleteUser(userId, target.email ?? "");
 
     revalidatePath(`/dashboard/configuracion/usuarios`);
     return result;
@@ -1271,7 +1291,7 @@ export async function cancelTransferOrderAction(orderId: string, eventId: string
   revalidatePath(`/dashboard/evento/${eventId}/transferencias`);
 }
 
-export async function sendTicketMail(tickets: TicketOrderType[]) {
+async function sendTicketMail(tickets: TicketOrderType[]) {
   const qrTickets: QrTicketEmailData[] = [];
   const eventData = await Eventos.getEventById(tickets[0].eventId!);
 
@@ -1293,7 +1313,7 @@ export async function sendTicketMail(tickets: TicketOrderType[]) {
   });
 }
 
-export async function setQrCode(ticketId = "") {
+async function setQrCode(ticketId = "") {
   return `${process.env.BASE_URL}/api/tickets/qr/${ticketId}`;
 }
 
@@ -1303,7 +1323,7 @@ export async function validateTicketById(
   sessionId: string
 ) {
   const session = await ValidatorToken.getActiveSession(sessionId);
-  if (!session) {
+  if (!session || session.eventId !== eventId) {
     throw new Error("Sesión de validación inválida o expirada");
   }
   try {
@@ -1319,13 +1339,15 @@ export async function invalidateTicketById(ticketId: string, sessionId: string) 
     throw new Error("Sesión de validación inválida o expirada");
   }
   try {
-    return await TicketOrders.atomicInvalidateTicket(ticketId, sessionId);
+    return await TicketOrders.atomicInvalidateTicket(ticketId, sessionId, session.eventId);
   } catch (error) {
     throw new Error("Error invalidando el ticket");
   }
 }
 
 export async function getAllUserConfiguration(userId: string) {
+  const session = await requireUser();
+  if (session.user.id !== userId) throw new Error("No autorizado.");
   try {
     const result = await Configuration.getAllUserConfiguration(userId);
     return result;
@@ -1334,7 +1356,7 @@ export async function getAllUserConfiguration(userId: string) {
   }
 }
 
-export async function createUserConfiguration(userId: string) {
+async function createUserConfiguration(userId: string) {
   try {
     const result = await Configuration.createUserConfiguration(userId);
     return result;
@@ -1348,6 +1370,15 @@ export async function updateUserConfiguration(
   configId: string,
   userId: string,
 ) {
+  const session = await requireUser();
+  if (session.user.id !== userId) throw new Error("No autorizado.");
+  if (configId) {
+    const config = await prisma.userConfiguration.findUnique({
+      where: { id: configId },
+      select: { userId: true },
+    });
+    if (!config || config.userId !== session.user.id) throw new Error("No autorizado.");
+  }
   try {
     if (!configId) {
       const resp = await Configuration.createUserConfiguration(userId);
@@ -1372,7 +1403,8 @@ export async function getServiceCharge(producerId: string) {
 }
 
 export async function createDiscountCode(data: DiscountCode) {
-  let codeId = null;
+  if (!data.eventId) throw new Error("Falta el evento del código.");
+  await requireEventAccess(data.eventId, "events:edit");
   try {
     const result = await Code.createDiscountCode(data);
 
@@ -1382,19 +1414,25 @@ export async function createDiscountCode(data: DiscountCode) {
   }
 }
 
-export async function updateDiscountCode(data: DiscountCode, eventId: string) {
+export async function updateDiscountCode(
+  data: DiscountCode,
+  discountCodeId: string,
+) {
+  const { eventId } = await requireDiscountCodeAccess(discountCodeId, "events:edit");
   try {
-    const result = await Code.updateDiscountCode(eventId, data);
+    // The code stays in its event: ignore a client-sent eventId.
+    const result = await Code.updateDiscountCode(discountCodeId, { ...data, eventId });
     revalidatePath(`/dashboard/evento/${result.eventId}`);
   } catch (error) {
     throw new Error("Error editando el evento");
   }
 }
 
-export async function deleteDiscountCode(eventId: string) {
+export async function deleteDiscountCode(discountCodeId: string) {
+  await requireDiscountCodeAccess(discountCodeId, "events:edit");
   try {
     const data = { status: "DELETED" };
-    const result = await Code.updateDiscountCode(eventId, data as DiscountCode);
+    const result = await Code.updateDiscountCode(discountCodeId, data as DiscountCode);
 
     revalidatePath(`/dashboard/evento/${result.eventId}`);
     return result;
@@ -1448,6 +1486,9 @@ export async function createValidatorToken(data: {
   eventId: string;
 }) {
   await requireEventValidatorsManager(data.eventId);
+  if (!/^[A-Z0-9@!]{8}$/.test(data.token)) {
+    throw new Error("Token de validador inválido.");
+  }
   try {
     await ValidatorToken.createValidatorToken(data);
     revalidatePath(`/dashboard/evento/${data.eventId}`);
@@ -1517,6 +1558,8 @@ export async function updateValidatorToken(
   const eventId = await requireValidatorTokenManager(tokenId);
   try {
     const result = await ValidatorToken.updateValidatorToken(tokenId, data);
+    // Deactivating a token also closes the sessions opened with it.
+    if (data.isActive === false) await ValidatorToken.expireSessionsOfToken(tokenId);
     revalidatePath(`/dashboard/evento/${eventId}/validadores`);
     return result;
   } catch (error) {
@@ -1525,8 +1568,17 @@ export async function updateValidatorToken(
 }
 
 export async function createUserInvitation(data: InvitationType) {
+  const { session, producerId } = await requireProducerAdmin();
+  if (!data.role || !canAssignRole(session.user.role, session.user.isSuperAdmin, data.role)) {
+    throw new Error("No podés invitar usuarios con ese rol.");
+  }
   try {
-    const result = await UserInvitation.createUserInvitation(data);
+    // Producer and inviter always come from the session.
+    const result = await UserInvitation.createUserInvitation({
+      ...data,
+      producerId,
+      inviterId: session.user.id,
+    });
     revalidatePath("/dashboard/configuracion/usuarios");
     return result;
   } catch (error) {
@@ -1535,23 +1587,15 @@ export async function createUserInvitation(data: InvitationType) {
     );
   }
 }
-export async function updateUserInvitationById(
-  data: InvitationType,
-  invitationId: string,
-) {
-  try {
-    const result = await UserInvitation.updateInvitationsById(
-      data,
-      invitationId,
-    );
-    revalidatePath("/dashboard/configuracion/usuarios");
-    return result;
-  } catch (error) {
-    throw new Error("Error creando la invitación");
-  }
-}
-
 export async function removeInvitationById(invitadionId: string) {
+  const { producerId } = await requireProducerAdmin();
+  const invitation = await prisma.invitation.findUnique({
+    where: { id: invitadionId },
+    select: { producerId: true },
+  });
+  if (!invitation || invitation.producerId !== producerId) {
+    throw new Error("Invitación no encontrada.");
+  }
   try {
     const result = await UserInvitation.removeInvitationById(invitadionId);
     revalidatePath("/dashboard/configuracion/usuarios");
@@ -1561,7 +1605,7 @@ export async function removeInvitationById(invitadionId: string) {
   }
 }
 
-export async function getInvitationsByUser(userId: string) {
+async function getInvitationsByUser(userId: string) {
   try {
     const result = await UserInvitation.getInvitationsByUser(userId);
     return result;
@@ -1571,6 +1615,8 @@ export async function getInvitationsByUser(userId: string) {
 }
 
 export async function getPendingInvitationsByUser(userId: string) {
+  const session = await requireUser();
+  if (session.user.id !== userId) throw new Error("No autorizado.");
   try {
     const result = await UserInvitation.getPendingInvitationsByUser(userId);
     return result;
@@ -1662,15 +1708,6 @@ export async function confirmNewPassword(password: string, token: string) {
   }
 }
 
-export async function getTicketAmountByTicketTypeId(ticketTypeId: string) {
-  try {
-    const result = await TicketOrders.getTicketsByTicketTypeId(ticketTypeId);
-    return result.length;
-  } catch (error) {
-    throw new Error(JSON.stringify(error));
-  }
-}
-
 export async function getSoldTicketsByType(eventId: string) {
   try {
     const orders = await prisma.order.groupBy({
@@ -1691,31 +1728,6 @@ export async function getSoldTicketsByType(eventId: string) {
     return ticketCounts;
   } catch (error) {
     throw new Error("Error trayendo la cantidad de entradas vendidas");
-  }
-}
-
-export async function uploadEventImage(formData: FormData) {
-  const file = formData.get("file") as File | null;
-  if (!file) return { ok: false, status: 400 };
-  try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const { v4: uuidv4 } = await import("uuid");
-    const res = await cloudinaryUpload(buffer, "events", uuidv4());
-    return {
-      url: res.secure_url,
-      publicId: res.public_id,
-      format: res.format,
-    };
-  } catch {
-    return { ok: false, status: 400 };
-  }
-}
-
-export async function deleteEventImage(publicId: string) {
-  try {
-    return await cloudinaryDelete(publicId);
-  } catch {
-    throw new Error("Error eliminando la imagen");
   }
 }
 
@@ -1965,6 +1977,9 @@ export async function getInvitationByToken(token: string) {
 export async function updateInvitationTicketOrders(
   tickets: Partial<TicketOrder>[],
 ) {
+  const ids = tickets.map((t) => t.id).filter((id): id is string => Boolean(id));
+  if (ids.length !== tickets.length) throw new Error("Entradas inválidas.");
+  await requireTicketOrdersAccess(ids, "events:edit");
   try {
     const result = await TicketOrders.updateInvitationTicketOrders(tickets);
     return result;
@@ -1975,7 +1990,7 @@ export async function updateInvitationTicketOrders(
   }
 }
 
-export async function getTicketOrderById(ticketId: string) {
+async function getTicketOrderById(ticketId: string) {
   try {
     const result = await TicketOrders.getTicketOrderById(ticketId);
     return serialize(result);
@@ -2039,6 +2054,10 @@ export async function updateProducerDetailsAction(
     logoPublicId?: string | null;
   },
 ) {
+  const session = await requirePermission("settings:producer");
+  if (!session.user.isSuperAdmin && session.user.producerId !== producerId) {
+    throw new Error("No autorizado.");
+  }
   await updateProducer(producerId, data);
   revalidatePath("/dashboard/configuracion/productora");
 }
@@ -2051,6 +2070,9 @@ export async function updateProducerConfigurationAction(
     maxInvitesPerEvent?: number;
   },
 ) {
+  // Limits and service charge are set by the platform, not by the producer.
+  const session = await requireUser();
+  if (!session.user.isSuperAdmin) throw new Error("No autorizado.");
   await updateProducerConfiguration(producerId, data);
   revalidatePath("/dashboard/configuracion/productora");
 }
@@ -2136,6 +2158,7 @@ export async function assignMemberAllocationAction(
 }
 
 export async function getSoldTicketCountsByTypeAction(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   return TicketOrders.getSoldTicketCountsByType(eventId);
 }
 
@@ -2149,6 +2172,7 @@ export async function getSoldTicketsPaginatedAction(
   excludeCanceled?: boolean,
   onlyCanceled?: boolean,
 ) {
+  await requireEventAccess(eventId, "events:view");
   return serialize(
     await TicketOrders.getSoldTicketsPaginated(eventId, {
       page,
@@ -2163,6 +2187,7 @@ export async function getSoldTicketsPaginatedAction(
 }
 
 export async function getAllTicketsForExportAction(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   return serialize(await TicketOrders.getAllTicketsForExport(eventId));
 }
 
@@ -2316,11 +2341,6 @@ export async function deleteVenueAction(venueId: string) {
 // EVENT-VENUE ACTIONS
 // ─────────────────────────────────────────────
 
-export async function getEventVenueAction(eventId: string) {
-  const result = await Venues.getEventVenue(eventId);
-  return result ? serialize(result) : null;
-}
-
 export async function assignVenueToEventAction(
   eventId: string,
   venueId: string
@@ -2347,6 +2367,7 @@ export async function updateEventSectorMappingsAction(
   eventId: string,
   mappings: Array<{ venueSectorId: string; ticketTypeId: string }>
 ) {
+  await requireEventVenueAccess(eventVenueId, eventId, "events:edit");
   await Venues.updateEventSectorMappings(eventVenueId, mappings);
   revalidatePath(`/dashboard/evento/${eventId}/mapa`);
 }
@@ -2355,6 +2376,7 @@ export async function removeVenueFromEventAction(
   eventVenueId: string,
   eventId: string
 ) {
+  await requireEventVenueAccess(eventVenueId, eventId, "events:edit");
   await Venues.removeVenueFromEvent(eventVenueId);
   // Revert the flag — event returns to traditional purchase flow
   await prisma.event.update({
@@ -2394,8 +2416,8 @@ export async function regenerateSeatsAction(
   eventVenueId: string,
   eventId: string
 ) {
-  const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  // Ownership BEFORE deleting (it used to delete any eventVenueId).
+  await requireEventVenueAccess(eventVenueId, eventId, "events:edit");
   await Seats.deleteSeatsByEventVenue(eventVenueId);
   return generateSeatsAction(eventVenueId, eventId);
 }
@@ -2422,12 +2444,3 @@ export async function releaseSeatAction(seatId: string) {
   await Seats.releaseSeat(seatId);
 }
 
-export async function blockSeatAction(seatId: string) {
-  const seat = await Seats.blockSeat(seatId);
-  return serialize(seat);
-}
-
-export async function unblockSeatAction(seatId: string) {
-  const seat = await Seats.unblockSeat(seatId);
-  return serialize(seat);
-}

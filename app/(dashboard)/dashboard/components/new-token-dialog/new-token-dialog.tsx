@@ -32,11 +32,23 @@ const formSchema = z.object({
   notes: z.string().max(200, "No puede exceder los 200 caracteres").optional(),
 });
 
+const TOKEN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@!";
+const TOKEN_LENGTH = 8;
+
+/**
+ * Validator token (grants access to the door app): cryptographically random
+ * (Web Crypto), with rejection sampling so every character is equally likely.
+ */
 function generateRandomCode() {
-  const characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@!";
+  const limit = 256 - (256 % TOKEN_CHARACTERS.length);
   let result = "";
-  for (let i = 0; i < 8; i++) {
-    result += characters.charAt(Math.floor(Math.random() * characters.length));
+  while (result.length < TOKEN_LENGTH) {
+    const bytes = crypto.getRandomValues(new Uint8Array(TOKEN_LENGTH * 2));
+    for (const byte of bytes) {
+      if (byte < limit && result.length < TOKEN_LENGTH) {
+        result += TOKEN_CHARACTERS[byte % TOKEN_CHARACTERS.length];
+      }
+    }
   }
   return result;
 }

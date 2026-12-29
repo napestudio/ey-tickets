@@ -75,7 +75,11 @@ export interface RouteRule {
 }
 
 export const DASHBOARD_ROUTE_RULES: RouteRule[] = [
-  // Configuración — sub-rutas antes que la raíz
+  // Configuración — sub-rutas antes que la raíz. Usuarios y métodos de pago
+  // también van acá: antes estaban debajo de la regla genérica de
+  // configuración y nunca matcheaban (un SELLER podía abrirlas).
+  { pattern: /^\/dashboard\/configuracion\/usuarios(\/.*)?$/, requires: "users:view" },
+  { pattern: /^\/dashboard\/configuracion\/metodos-de-pago(\/.*)?$/, requires: "payment-methods:view" },
   { pattern: /^\/dashboard\/configuracion\/productora(\/.*)?$/, requires: "settings:producer" },
   { pattern: /^\/dashboard\/configuracion\/mercado-pago(\/.*)?$/, requires: "settings:mercadopago" },
   { pattern: /^\/dashboard\/configuracion(\/.*)?$/, requires: "settings:view" },
@@ -90,9 +94,7 @@ export const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   // Listado de eventos
   { pattern: /^\/dashboard\/eventos(\/.*)?$/, requires: "events:view" },
   // Secciones de gestión
-  { pattern: /^\/dashboard\/configuracion\/usuarios(\/.*)?$/, requires: "users:view" },
   { pattern: /^\/dashboard\/ticket-stock(\/.*)?$/, requires: "ticket-stock:view" },
-  { pattern: /^\/dashboard\/configuracion\/metodos-de-pago(\/.*)?$/, requires: "payment-methods:view" },
   { pattern: /^\/dashboard\/reportes(\/.*)?$/, requires: "reports:view" },
   { pattern: /^\/dashboard\/codigos(\/.*)?$/, requires: "discount-codes:view" },
   { pattern: /^\/dashboard\/nuevo-codigo(\/.*)?$/, requires: "discount-codes:view" },

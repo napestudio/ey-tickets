@@ -12,6 +12,7 @@ export async function getUsersByProducerId(producerId: string) {
     where: {
       producerMember: { producerId },
     },
+    omit: { password: true },
     include: {
       configuration: true,
       producerMember: true,
@@ -21,12 +22,13 @@ export async function getUsersByProducerId(producerId: string) {
 
 export async function getUsersByProducerAndRole(
   producerId: string,
-  role: string
+  role: OrganizationRole
 ) {
   return await prisma.user.findMany({
     where: {
-      producerMember: { producerId, role: role as any },
+      producerMember: { producerId, role },
     },
+    omit: { password: true },
     include: { producerMember: true },
   });
 }

@@ -1,5 +1,6 @@
 import { getTicketTypesWithStatsByEventId } from "@/lib/actions";
 import { getEventHeader } from "@/lib/api/eventos";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
 import TicketTypesTable from "@/app/(dashboard)/dashboard/components/ticket-types-table/ticket-types-table";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ export default async function TicketTypePage({
   params: Promise<{ eventId: string }>;
 }) {
   const { eventId } = await params;
+  await requireEventPageAccess(eventId);
   const [evento, rawTicketTypes] = await Promise.all([
     getEventHeader(eventId),
     getTicketTypesWithStatsByEventId(eventId),

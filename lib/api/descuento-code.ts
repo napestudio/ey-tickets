@@ -1,12 +1,14 @@
 import { DiscountCode } from "@/types/discount-code";
 import {prisma} from "../prisma";
 
-export async function getDiscountCodeByUserId(userId: string) {
+/** Discount codes of a producer's events (it used to return every producer's codes). */
+export async function getDiscountCodesByProducer(producerId: string) {
   return await prisma.discountCode.findMany({
     where: {
       status: {
         not: "DELETED",
       },
+      event: { producerId },
     },
     orderBy: {
       createdAt: "desc",

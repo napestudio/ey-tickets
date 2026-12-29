@@ -1,15 +1,18 @@
 import { TicketBulkEditForm } from "@/components/dashboard/ticket-bulk-edit-form";
 import { Title } from "@/components/website/ui/Title";
 import { getOrderWithTickets } from "@/lib/api/orders";
+import { notFound } from "next/navigation";
 
 export default async function Invitations({
   params,
 }: {
-  params: Promise<{ orderId: string }>;
+  params: Promise<{ id: string; orderId: string }>;
 }) {
-  const { orderId } = await params;
+  // The event layout already checked the event belongs to the user's producer;
+  // the order must be an invitation of THAT event.
+  const { id, orderId } = await params;
   const order = await getOrderWithTickets(orderId);
-  if (!order) return null;
+  if (!order || order.event.id !== id || !order.isInvitation) notFound();
 
   if (order.customizedAt) {
     return (

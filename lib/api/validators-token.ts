@@ -116,6 +116,20 @@ export async function expireSession(sessionId: string): Promise<void> {
   invalidateCachedSession(sessionId);
 }
 
+/** Closes every active session opened with a token (used when it is deactivated). */
+export async function expireSessionsOfToken(validatorTokenId: string): Promise<void> {
+  const sessions = await prisma.validatorSession.findMany({
+    where: { validatorTokenId, isActive: true },
+    select: { id: true },
+  });
+  if (sessions.length === 0) return;
+  await prisma.validatorSession.updateMany({
+    where: { id: { in: sessions.map((s) => s.id) } },
+    data: { isActive: false },
+  });
+  for (const { id } of sessions) invalidateCachedSession(id);
+}
+
 export async function getSessionsByEvent(eventId: string) {
   return await prisma.validatorSession.findMany({
     where: { eventId },

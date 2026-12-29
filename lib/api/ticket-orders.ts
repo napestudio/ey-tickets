@@ -176,7 +176,9 @@ export async function atomicValidateTicket(
 
 export async function atomicInvalidateTicket(
   ticketId: string,
-  sessionId: string
+  sessionId: string,
+  /** Event of the validator session: tickets of other events are rejected. */
+  eventId: string
 ): Promise<{ success: boolean }> {
   return await prisma.$transaction(async (tx) => {
     const ticket = await tx.ticketOrder.findUnique({
@@ -184,7 +186,7 @@ export async function atomicInvalidateTicket(
       select: { eventId: true, status: true },
     });
 
-    if (!ticket || ticket.status !== "VALIDATED") {
+    if (!ticket || ticket.eventId !== eventId || ticket.status !== "VALIDATED") {
       return { success: false };
     }
 
