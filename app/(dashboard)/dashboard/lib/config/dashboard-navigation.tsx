@@ -1,5 +1,6 @@
 import { AppRole } from "@/types/user";
 import { getPermissions, JwtUser, Permission } from "@/lib/route-permissions";
+import { isVersionPageEnabled } from "@/lib/app-version-flag";
 
 export interface NavSubItem {
   title: string;
@@ -13,7 +14,8 @@ export interface NavItem {
   children?: NavSubItem[];
 }
 
-type RawNavSubItem = NavSubItem & { requires?: Permission };
+// devOnly: solo se muestra mientras isVersionPageEnabled() (hoy, `pnpm dev`).
+type RawNavSubItem = NavSubItem & { requires?: Permission; devOnly?: boolean };
 
 type RawNavItem = {
   title: string;
@@ -79,6 +81,11 @@ const ALL_NAV_ITEMS: RawNavItem[] = [
         requires: "settings:producer",
       },
       { title: "Perfil", href: "/dashboard/configuracion/perfil" },
+      {
+        title: "Versión",
+        href: "/dashboard/configuracion/version",
+        devOnly: true,
+      },
     ],
   },
 ];
@@ -94,9 +101,11 @@ export function getSidebarNav(role: AppRole | null): NavItem[] {
         ? {
             children: children
               .filter(
-                (child) => !child.requires || permissions.has(child.requires),
+                (child) =>
+                  (!child.requires || permissions.has(child.requires)) &&
+                  (!child.devOnly || isVersionPageEnabled()),
               )
-              .map(({ requires: _r, ...childRest }) => childRest),
+              .map(({ requires: _r, devOnly: _d, ...childRest }) => childRest),
           }
         : {}),
     }),
