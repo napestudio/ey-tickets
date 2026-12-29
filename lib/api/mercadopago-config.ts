@@ -4,10 +4,8 @@ import { hasEncryptionKey } from "@/lib/crypto/secret-box";
  * Configuración de la vinculación OAuth con la aplicación de MercadoPago de
  * EYTickets. Es el ÚNICO punto que decide si el sistema usa:
  *  - OAuth ("Vincular con MercadoPago"): cuando están todas las env vars.
- *  - Fallback manual (Access Token pegado a mano, legacy): cuando falta alguna.
- *
- * Con OAuth activo, los tokens manuales (`PaymentMethod.apiKey`) dejan de usarse
- * en el checkout: la productora tiene que vincular su cuenta.
+ *  - Sin configurar: MercadoPago no está disponible (el Access Token manual
+ *    se eliminó el 2026-12-29; no hay fallback).
  */
 
 export type MercadoPagoOAuthConfig = {

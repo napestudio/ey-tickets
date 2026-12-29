@@ -2,13 +2,13 @@ import { cache } from "react";
 import { prisma } from "../prisma";
 
 /**
- * Name + logo for the dashboard shell (sidebar / mobile nav). One query, no
- * configuration join — use getProducerById when the page needs everything.
+ * Name + logo (+ the MercadoPago relink banner flag) for the dashboard shell.
+ * One query, no configuration join — use getProducerById for everything else.
  */
 export const getProducerHeader = cache(async (producerId: string) => {
   return prisma.producer.findUnique({
     where: { id: producerId },
-    select: { name: true, logo: true },
+    select: { name: true, logo: true, mercadoPagoRelinkRequired: true },
   });
 });
 

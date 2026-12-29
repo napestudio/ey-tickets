@@ -1,7 +1,6 @@
 "use client";
 
 import type React from "react";
-import Link from "next/link";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -53,7 +52,6 @@ const paymentMethodSchema = z.object({
   }),
   // Con la vinculación OAuth el nombre es opcional (se usa el de la cuenta de MP)
   accountName: z.string().max(100, "Máximo 100 caracteres"),
-  apiKey: z.string().optional(),
   cbu: z.string().optional(),
   alias: z.string().optional(),
   transferEmail: z
@@ -79,9 +77,10 @@ interface AddPaymentMethodDialogProps {
 
 /**
  * Alta de métodos de pago. La productora y el creador salen de la sesión
- * (server action), no de props. Para MercadoPago:
- * - Con OAuth configurado: botón "Vincular con MercadoPago" (popup).
- * - Sin OAuth (fallback): Access Token manual, como antes.
+ * (server action), no de props. MercadoPago solo se agrega vinculando la cuenta
+ * por OAuth (botón "Vincular con MercadoPago", popup). Si la app OAuth de
+ * EYTickets no está configurada (env vars), MercadoPago no está disponible: ya
+ * no existe el Access Token manual.
  */
 export function AddPaymentMethodDialog({
   trigger,
@@ -104,7 +103,6 @@ export function AddPaymentMethodDialog({
     defaultValues: {
       type: "mercadopago",
       accountName: "",
-      apiKey: "",
       cbu: "",
       alias: "",
       transferEmail: "",
@@ -117,6 +115,8 @@ export function AddPaymentMethodDialog({
   const { watch } = form;
   const selectedMethod = watch("type");
   const isMercadoPagoOAuth = selectedMethod === "mercadopago" && oauthEnabled === true;
+  const isMercadoPagoUnavailable =
+    selectedMethod === "mercadopago" && oauthEnabled === false;
 
   const finish = (method: SafePaymentMethod, title: string) => {
     toast({ title });
@@ -150,35 +150,22 @@ export function AddPaymentMethodDialog({
       form.setError("accountName", { message: "Este campo es obligatorio" });
       return;
     }
-    if (data.type === "mercadopago" && !data.apiKey?.trim()) {
-      form.setError("apiKey", {
-        message: "Ingresá el Access Token de MercadoPago",
-      });
-      return;
-    }
+    // MercadoPago is only added through the OAuth popup (ConnectMercadoPagoButton).
+    if (data.type === "mercadopago") return;
 
     setIsSubmitting(true);
 
     try {
-      const payload: PaymentMethodInput =
-        data.type === "mercadopago"
-          ? {
-              type: "DIGITAL",
-              name: data.accountName,
-              apiKey: data.apiKey,
-              enabled: data.enabled,
-              commissionPercentage: data.commissionPercentage ?? null,
-            }
-          : {
-              type: "TRANSFER",
-              name: data.accountName,
-              cbu: data.cbu,
-              alias: data.alias,
-              transferEmail: data.transferEmail,
-              instructions: data.instructions,
-              enabled: data.enabled,
-              commissionPercentage: data.commissionPercentage ?? null,
-            };
+      const payload: PaymentMethodInput = {
+        type: "TRANSFER",
+        name: data.accountName,
+        cbu: data.cbu,
+        alias: data.alias,
+        transferEmail: data.transferEmail,
+        instructions: data.instructions,
+        enabled: data.enabled,
+        commissionPercentage: data.commissionPercentage ?? null,
+      };
 
       const method = await createPaymentMethod(payload);
       finish(method, "Método de pago creado");
@@ -197,7 +184,7 @@ export function AddPaymentMethodDialog({
     {
       id: "mercadopago",
       name: "MercadoPago",
-      description: "Cobrá con tu cuenta de MercadoPago (Checkout Pro)",
+      description: "Vinculá tu cuenta de MercadoPago y cobrá las entradas online",
       icon: <Wallet className="h-6 w-6" />,
     },
     {
@@ -329,33 +316,12 @@ export function AddPaymentMethodDialog({
                       </div>
                     )}
 
-                    {selectedMethod === "mercadopago" && oauthEnabled === false && (
-                      <FormField
-                        control={form.control}
-                        name="apiKey"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Access Token MercadoPago</FormLabel>
-                            <FormControl>
-                              <Input
-                                type="password"
-                                autoComplete="off"
-                                placeholder="Ingresa el Access Token de MercadoPago"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormDescription>
-                              <Link
-                                target="_blank"
-                                href="https://www.mercadopago.com.ar/developers/es/docs/security/oauth/creation"
-                              >
-                                Cómo creo un AccessToken
-                              </Link>
-                            </FormDescription>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                    {isMercadoPagoUnavailable && (
+                      <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        La vinculación con MercadoPago todavía no está
+                        disponible. Mientras tanto podés agregar una
+                        transferencia bancaria.
+                      </div>
                     )}
 
                     {selectedMethod === "transfer" && (
@@ -519,10 +485,7 @@ export function AddPaymentMethodDialog({
               ) : (
                 <Button
                   type="submit"
-                  disabled={
-                    isSubmitting ||
-                    (selectedMethod === "mercadopago" && oauthEnabled === null)
-                  }
+                  disabled={isSubmitting || selectedMethod === "mercadopago"}
                 >
                   {isSubmitting ? "Agregando..." : "Agregar Método"}
                 </Button>

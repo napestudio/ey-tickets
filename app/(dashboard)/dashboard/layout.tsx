@@ -10,6 +10,8 @@ import { getSidebarNav } from "./lib/config/dashboard-navigation";
 import { getProducerHeader } from "@/lib/api/producers";
 import { getProducerAvailableStock } from "@/lib/api/ticket-stock";
 import UserVerificationToast from "./components/user-verification-toast/user-verification-toast";
+import MercadoPagoRelinkBanner from "./components/mercadopago-relink-banner/mercadopago-relink-banner";
+import { can } from "@/lib/permissions";
 
 export const metadata: Metadata = {
   title: "Eytickets | Administración",
@@ -61,6 +63,10 @@ export default async function DashboardLayout({
           </div>
           <div className="flex flex-col md:ml-55 lg:ml-60  flex-1 pb-12 md:pl-10 min-w-0">
             {!session.user.emailVerified && <UserVerificationToast />}
+            {producer?.mercadoPagoRelinkRequired &&
+              can(session.user, "payment-methods:view") && (
+                <MercadoPagoRelinkBanner />
+              )}
             {children}
           </div>
         </div>

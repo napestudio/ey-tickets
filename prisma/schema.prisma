@@ -106,22 +106,25 @@ model UserConfiguration {
 // ─────────────────────────────────────────────
 
 model Producer {
-  id              String          @id @default(cuid())
-  name            String
-  slug            String          @unique
-  email           String          @unique
-  phone           String?
-  state           String?
-  city            String?
-  logo            String?
-  logoPublicId    String?
-  website         String?
-  venueType       VenueType?
-  eventCategories EventCategory[]
-  createdFrom     ProducerSource  @default(WEBSITE)
-  status          ProducerStatus  @default(ACTIVE)
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  id                        String          @id @default(cuid())
+  name                      String
+  slug                      String          @unique
+  email                     String          @unique
+  phone                     String?
+  state                     String?
+  city                      String?
+  logo                      String?
+  logoPublicId              String?
+  website                   String?
+  venueType                 VenueType?
+  eventCategories           EventCategory[]
+  createdFrom               ProducerSource  @default(WEBSITE)
+  status                    ProducerStatus  @default(ACTIVE)
+  /// true for producers whose legacy manual-token MercadoPago methods were deleted
+  /// (2026-12-29): the dashboard shows a "vinculá tu MercadoPago" banner until they link.
+  mercadoPagoRelinkRequired Boolean         @default(false)
+  createdAt                 DateTime        @default(now())
+  updatedAt                 DateTime        @updatedAt
 
   members                ProducerMember[]
   events                 Event[]
@@ -598,7 +601,6 @@ model PaymentMethod {
   creatorId            String // Usuario que creó este método
   // Access Token cargado a mano (legacy). Solo se usa mientras la vinculación
   // OAuth no está configurada (ver lib/api/mercadopago-config.ts). Nunca exponerlo al cliente.
-  apiKey               String?
   cbu                  String? // CBU/CVU para transferencias
   alias                String? // Alias CBU para transferencias
   transferEmail        String? // Email para transferencias

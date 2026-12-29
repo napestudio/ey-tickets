@@ -229,8 +229,9 @@ export const getEventById = cache(async (eventId: string) => {
         where: { status: { not: "DELETED" } },
       },
       eventPayments: {
-        // Nunca incluir apiKey: este evento se serializa a componentes cliente
-        include: { paymentMethod: { omit: { apiKey: true } } },
+        // PaymentMethod has no secrets (MP tokens live encrypted in
+        // MercadoPagoAccount, never included here).
+        include: { paymentMethod: true },
       },
       discountCode: {
         where: { status: { not: "DELETED" } },

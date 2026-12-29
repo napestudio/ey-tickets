@@ -1,7 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { PaymentMethod, Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
-import { isMercadoPagoOAuthEnabled } from "./mercadopago-config";
 import {
   MP_ACCOUNT_DISPLAY_SELECT,
   chargeableDigitalPaymentMethodWhere,
@@ -27,7 +26,6 @@ type PaymentMethodWithAccount = PaymentMethod & {
 
 function computeLinkState(
   method: PaymentMethodWithAccount,
-  oauthEnabled: boolean,
 ): MercadoPagoLinkState | null {
   if (method.type !== "DIGITAL") return null;
   if (method.mercadoPagoAccount) {
@@ -35,26 +33,24 @@ function computeLinkState(
       ? "linked"
       : "needs_reconnect";
   }
-  if (method.apiKey && !oauthEnabled) return "manual_token";
   return "unlinked";
 }
 
-/** Saca los secretos de un PaymentMethod antes de mandarlo al cliente. */
+/**
+ * PaymentMethod as sent to the client: only the display fields of the linked
+ * MercadoPago account (tokens stay encrypted in MercadoPagoAccount).
+ */
 export function toSafePaymentMethod(
   method: PaymentMethodWithAccount,
-  oauthEnabled = isMercadoPagoOAuthEnabled(),
 ): SafePaymentMethod {
-  const { apiKey, ...rest } = method;
   return {
-    ...rest,
-    hasManualToken: Boolean(apiKey),
-    mercadoPagoLinkState: computeLinkState(method, oauthEnabled),
+    ...method,
+    mercadoPagoLinkState: computeLinkState(method),
   };
 }
 
 function toSafeList(methods: PaymentMethodWithAccount[]): SafePaymentMethod[] {
-  const oauthEnabled = isMercadoPagoOAuthEnabled();
-  return methods.map((m) => toSafePaymentMethod(m, oauthEnabled));
+  return methods.map((m) => toSafePaymentMethod(m));
 }
 
 export async function createPaymentMethod(
@@ -227,12 +223,11 @@ export async function getSafeEventPayments(
     where: { eventId },
     include: { paymentMethod: { include: SAFE_INCLUDE } },
   });
-  const oauthEnabled = isMercadoPagoOAuthEnabled();
   return eventPayments.map((ep) => ({
     id: ep.id,
     eventId: ep.eventId,
     paymentMethodId: ep.paymentMethodId,
-    paymentMethod: toSafePaymentMethod(ep.paymentMethod, oauthEnabled),
+    paymentMethod: toSafePaymentMethod(ep.paymentMethod),
   }));
 }
 

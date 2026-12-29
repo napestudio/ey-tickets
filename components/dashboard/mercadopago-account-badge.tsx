@@ -45,12 +45,6 @@ export function MercadoPagoAccountBadge({ method, className }: Props) {
           Requiere reconexión
         </Badge>
       );
-    case "manual_token":
-      return (
-        <Badge variant="outline" className={cn("text-muted-foreground", className)}>
-          Token manual
-        </Badge>
-      );
     case "unlinked":
       return (
         <Badge

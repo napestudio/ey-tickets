@@ -854,8 +854,9 @@ export async function deleteUser(userId: string, userEmail: string) {
 // ─────────────────────────────────────────────
 // PAYMENT METHODS
 // Todas las actions resuelven la productora desde la sesión: nunca aceptar
-// producerId/creatorId del cliente. Nunca devolver apiKey ni tokens (usar
-// SafePaymentMethod).
+// producerId/creatorId del cliente. Nunca devolver tokens (usar
+// SafePaymentMethod). MercadoPago solo se agrega vinculando la cuenta por OAuth
+// (el Access Token manual se eliminó el 2026-12-29).
 // ─────────────────────────────────────────────
 
 type PaymentMethodActor = {
@@ -921,8 +922,6 @@ function toPaymentMethodFields(data: PaymentMethodData) {
         name: data.name,
         enabled: data.enabled,
         commissionPercentage: data.commissionPercentage,
-        // vacío = mantener el token actual (edición)
-        ...(data.apiKey ? { apiKey: data.apiKey } : {}),
       };
     case "TRANSFER":
       return {
@@ -950,7 +949,10 @@ function revalidatePaymentMethodPages() {
   revalidatePath("/dashboard/punto-de-venta");
 }
 
-/** Config de vinculación para los diálogos: OAuth activo o fallback manual. */
+/**
+ * Config for the dialogs: whether the EYTickets MercadoPago OAuth app is
+ * configured (env vars). Without it MercadoPago cannot be added at all.
+ */
 export async function getMercadoPagoLinkConfig() {
   await requirePaymentMethodActor();
   return { oauthEnabled: isMercadoPagoOAuthEnabled() };
@@ -966,14 +968,8 @@ export async function createPaymentMethod(
     throw new Error("Los puntos de venta se crean desde Punto de venta.");
   }
   if (data.type === "DIGITAL") {
-    if (isMercadoPagoOAuthEnabled()) {
-      throw new Error(
-        'Vinculá tu cuenta con el botón "Vincular con MercadoPago".',
-      );
-    }
-    if (!data.apiKey) {
-      throw new Error("Ingresá el Access Token de MercadoPago.");
-    }
+    // DIGITAL methods are created only by the OAuth callback (upsertLinkedAccount).
+    throw new Error('Vinculá tu cuenta con el botón "Vincular con MercadoPago".');
   }
 
   const method = await PaymentMethod.createPaymentMethod({
@@ -1011,11 +1007,6 @@ export async function updatePaymentMethod(
 
   if (data.type !== current.type) {
     throw new Error("No se puede cambiar el tipo del método de pago.");
-  }
-  if (data.type === "DIGITAL" && data.apiKey && isMercadoPagoOAuthEnabled()) {
-    throw new Error(
-      'Los tokens manuales ya no se usan: vinculá la cuenta con "Vincular cuenta".',
-    );
   }
   if (data.type === "CASH") {
     await requireSellerOfProducer(data.userId, actor.producerId);
