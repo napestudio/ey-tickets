@@ -32,7 +32,7 @@ function buildCsv(stats: EventDetailedStats): string {
   lines.push(row("Primer venta", stats.dateRange.earliest ?? "N/A"));
   lines.push(row("Última venta", stats.dateRange.latest ?? "N/A"));
 
-  // ── Desglose por tipo de ticket ──────────────────────────────────────────
+  // ── Desglose por tipo de entrada ──────────────────────────────────────────
   lines.push("");
   lines.push(row("DESGLOSE POR TIPO DE TICKET"));
   lines.push(

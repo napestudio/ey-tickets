@@ -133,7 +133,7 @@ export default function TycketTypeForm({
       setHasDiscount(false);
       refreshProducerStockSummary();
       toast({
-        title: "Tipo de ticket creado!",
+        title: "Tipo de entrada creado!",
       });
       if (redirectTo) {
         router.push(redirectTo);
@@ -141,7 +141,7 @@ export default function TycketTypeForm({
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Error al crear el tipo de ticket!",
+        title: "Error al crear el tipo de entrada!",
       });
     } finally {
       setIsLoading(false);
@@ -566,7 +566,7 @@ export default function TycketTypeForm({
               Guardando...
             </>
           ) : (
-            "Guardar tipo de ticket"
+            "Guardar tipo de entrada"
           )}
         </Button>
       </form>

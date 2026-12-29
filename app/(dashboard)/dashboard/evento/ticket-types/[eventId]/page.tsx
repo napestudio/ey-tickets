@@ -13,7 +13,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Dashboard | Tipos de tickets",
+  title: "Dashboard | Tipos de entrada",
 };
 
 export default async function TicketTypePage({
@@ -44,7 +44,7 @@ export default async function TicketTypePage({
   return (
     <div className="space-y-6 pb-8">
       <DashboardHeader
-        title="Tipos de tickets"
+        title="Tipos de entrada"
         subtitle={`Evento: ${evento.title}`}
       />
       <div className="flex items-center justify-between">
@@ -57,7 +57,7 @@ export default async function TicketTypePage({
         <Button size="sm" asChild>
           <Link href={`/dashboard/evento/${eventId}/ticket-types/new`}>
             <Plus className="mr-2 h-4 w-4" />
-            Nuevo tipo de ticket
+            Nuevo tipo de entrada
           </Link>
         </Button>
       </div>

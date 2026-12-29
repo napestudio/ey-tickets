@@ -12,7 +12,7 @@ import { Evento } from "@/types/event";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Dashboard | Nuevo tipo de ticket",
+  title: "Dashboard | Nuevo tipo de entrada",
 };
 
 interface NewTicketTypePageProps {
@@ -45,7 +45,7 @@ export default async function NewTicketTypePage({
   return (
     <div className="space-y-6 pb-8">
       <DashboardHeader
-        title="Nuevo tipo de ticket"
+        title="Nuevo tipo de entrada"
         subtitle={`Evento: ${evento.title}`}
       />
       <div className="flex items-center gap-2">

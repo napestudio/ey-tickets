@@ -73,16 +73,16 @@ export default function InfoTicketTypeCard({ ticket }: { ticket: TicketType }) {
 
     switch (method) {
       case "ACTIVE":
-        msg = "Tipo de ticket activado correctamente";
+        msg = "Tipo de entrada activado correctamente";
         break;
       case "DELETED":
-        msg = "Tipo de ticket eliminado";
+        msg = "Tipo de entrada eliminado";
         break;
       case "INACTIVE":
-        msg = "Tipo de ticket pausado correctamente";
+        msg = "Tipo de entrada pausado correctamente";
         break;
       default:
-        msg = "Tipo de ticket activado correctamente";
+        msg = "Tipo de entrada activado correctamente";
         break;
     }
     try {
@@ -95,7 +95,7 @@ export default function InfoTicketTypeCard({ ticket }: { ticket: TicketType }) {
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Error al editar el estado del tipo de ticket!",
+        title: "Error al editar el estado del tipo de entrada!",
       });
     }
   }

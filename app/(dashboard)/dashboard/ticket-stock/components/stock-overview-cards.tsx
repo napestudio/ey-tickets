@@ -13,7 +13,7 @@ export default function StockOverviewCards({
     {
       title: "Disponibles",
       value: summary.available,
-      description: "Sin usar en tipos de ticket",
+      description: "Sin usar en tipos de entrada",
       icon: Ticket,
       highlight: summary.available <= 0,
     },

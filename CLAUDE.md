@@ -19,6 +19,20 @@ pnpm dev
 - **NEVER** use `prisma db push` (ni `--accept-data-loss`). Todo cambio de schema va por migraciones — ver sección "Migraciones de base de datos".
 - **NEVER** create or reintroduce `middleware.ts`. Usamos `proxy.ts` en la raíz — `middleware.ts` quedó deprecado y removido a propósito. Si en una inspección/refactor parece que falta o que "debería" ser `middleware.ts`, es un falso positivo: no lo recrees ni sugieras migrar de vuelta.
 - **NEVER** persist form/wizard state to `localStorage`/`sessionStorage` keyed by a fixed string (e.g. not scoped per-user/session). El sistema es usado por muchos clientes en la misma compu/navegador (kiosco, mostrador); una key fija filtra datos de un usuario a otro cuando el primero no termina el flujo. Si hace falta recuperar borradores, escalar la solución con el usuario antes de implementarla (guardado server-side asociado al usuario, por ejemplo).
+- Todo cambio relevante agrega una entrada en `CHANGELOG.md` bajo `[Sin publicar]` (con "Pasos de deploy" si hay migraciones/SQL manual/env vars) — ver skill `release-versioning`.
+
+## Glosario: "tickets" vs "entradas"
+
+"Ticket" se usa para dos cosas distintas — ver skill `ticket-domain-glossary` antes de nombrar algo o escribir copy:
+
+- **Lado productora (UI: "tickets")** — stock que la productora le compra a la plataforma: `TicketPackage` (paquetes → pool), `MemberTicketAllocation` (cupos por miembro), "Disponibles" del sidebar.
+- **Lado asistente (UI: "entradas")** — `Order` (la compra) → `TicketOrder` (cada entrada emitida, 1 QR por unidad y fecha; pese al nombre **no** es una orden).
+- **Puente** — `TicketType.quantity`: reserva pool de la productora y es lo que pueden comprar los asistentes.
+- Código nuevo: `ticket` a secas = entrada del asistente; lo del lado productora lleva `stock` (`stockPackage`, `availableStock`…). La API externa de superadmin (`/api/superadmin/productoras/[id]/tickets`, keys `ticketPackages`) es contrato: no se renombra.
+
+## Skills del dashboard (`.claude/skills/`)
+
+Mapa ruta → componentes vivos → actions → `lib/api` → modelos, reglas y gotchas de cada módulo: `dashboard-shell-and-auth` (layout, nav real, sesión, `proxy.ts`, roles), `dashboard-data-loading` (convenciones de performance), `dashboard-events`, `dashboard-ticket-types`, `dashboard-event-sales`, `dashboard-invitations`, `dashboard-discounts-promotions`, `dashboard-validators`, `dashboard-reports`, `dashboard-settings`, `dashboard-venues-seat-maps`, `ticket-stock-flow`, `client-state-management`, `release-versioning`, `docs-site`. **Este repo tiene bastante código muerto** (navs viejas, `components/dashboard/event-details/index.tsx` y sus tabs): antes de editar un componente, verificar que la ruta realmente lo importa — las skills lo marcan.
 
 ## Wizard de creación de eventos
 
@@ -32,9 +46,9 @@ pnpm dev
 
 - `app/(dashboard)/dashboard/components/edit-event-wizard/edit-event-wizard.tsx` (usado en `/dashboard/evento/[id]/editar`) tiene **solo 3 pasos**: Datos, Fechas y Lugar. Guarda cada paso independiente contra el servidor (`updateEvent`) al tocar "Guardar cambios", no hay estado global que persistir.
 - **A propósito** no incluye pasos de Tipo de evento (público/privado), Imagen, Estado ni Métodos de pago:
-  - Categoría, restricciones, texto legal, sitio web y estado del evento se editan desde la pestaña "Detalles" del evento (`components/dashboard/edit-event-form.tsx`, usado en `components/dashboard/event-details/details-tab.tsx`).
-  - La imagen se edita desde `components/dashboard/event-details/event-image-section.tsx`.
-  - Los métodos de pago asignados se gestionan desde la pestaña "Métodos de pago" del evento (`components/dashboard/event-details/payment-methods-tab.tsx` + `assign-payment-method-dialog.tsx`) — deliberadamente no se agregó ahí un modal de creación inline; queda fuera del wizard de edición.
+  - Categoría, restricciones, texto legal, sitio web y estado del evento **hoy no tienen UI viva**: se editaban desde la pestaña "Detalles" (`components/dashboard/edit-event-form.tsx` en `components/dashboard/event-details/details-tab.tsx`), pero ese árbol de tabs (`event-details/index.tsx`) ya no lo importa ninguna ruta — el hub del evento es `components/dashboard/event-overview/`. Ver skill `dashboard-events`.
+  - La imagen se edita en `/dashboard/evento/[id]/imagenes` (`components/dashboard/event-details/event-images-manager.tsx`; `event-image-section.tsx` es código muerto).
+  - Los métodos de pago asignados se gestionan en la ruta `/dashboard/evento/[id]/metodos-de-pago` (`components/dashboard/event-details/payment-methods-tab.tsx` + `assign-payment-method-dialog.tsx`) — deliberadamente no se agregó ahí un modal de creación inline; queda fuera del wizard de edición.
   - El tipo de evento (público/privado) **no tiene UI de edición post-creación**: se saca a propósito porque cambiarlo genera conflictos con los tipos de entrada ya existentes, sobre todo si el evento ya tiene entradas emitidas.
 
 ## Stock de tickets (TicketType)
@@ -118,17 +132,9 @@ Los asientos **no existen hasta generarlos**: se crean a partir del mapa del ven
 
 ## Manejo de estado cliente (Zustand vs SWR)
 
-Regla general para elegir entre Zustand y SWR al agregar estado nuevo en el dashboard:
-
-- **Zustand** — solo para estado de UI puramente local/efímero, sin una fuente de verdad en el servidor que otros usuarios puedan cambiar mientras el actual tiene la pantalla abierta. Ejemplo: `app/(dashboard)/dashboard/components/venue-map-editor/use-venue-editor-store.ts`, que es un buffer de edición del canvas del mapa de venue, sembrado desde props que ya vinieron del servidor (`loadFromSaved`) — no hace fetch propio.
-- **SWR** — para cualquier resumen/dato server-derived que deba mantenerse fresco ante mutaciones que pueden venir de **múltiples orígenes** (otros componentes, otras pestañas, webhooks, el panel superadmin). Ejemplo de referencia: `hooks/use-producer-stock-summary.ts`.
-
-Convención para un hook SWR nuevo (`hooks/use-<recurso>.ts`):
-
-- El fetcher es un server action ya existente (no un `fetch` a una API route nueva) — el action ya resuelve `producerId`/scoping desde la sesión server-side, así que la key de cache puede ser un string fijo simple (nunca aceptar un `producerId`/`userId` del cliente para armar la key).
-- Exportar la key de cache (`export const X_KEY = "..."`) y un helper `refresh<Recurso>()` que envuelva `mutate(X_KEY)` de `swr`, para que los sitios de mutación no necesiten importar `swr` directamente.
-- Configurar `refreshInterval` + `revalidateOnFocus`/`revalidateOnReconnect` cuando el dato puede cambiar desde fuera de la sesión del cliente (webhooks, rutas de superadmin) — esto es una red de seguridad ante sitios de mutación que se olviden de llamar al `refresh`, no un reemplazo de esa llamada (la llamada explícita sigue siendo la que da feedback instantáneo).
-- El cache de SWR vive en memoria del tab del browser, no se persiste a disco — no es el mismo riesgo que la regla de arriba sobre no usar `localStorage`/`sessionStorage` con key fija (esa regla es sobre persistir borradores de usuario entre sesiones/reloads en una compu compartida; esto es cache de datos del servidor que se descarta al cerrar la pestaña).
+- **Zustand** — solo estado de UI local/efímero sin fuente de verdad en el servidor (ej. el buffer del editor de venues, `venue-map-editor/use-venue-editor-store.ts`).
+- **SWR** — datos server-derived que deben mantenerse frescos ante mutaciones de múltiples orígenes (ej. `hooks/use-producer-stock-summary.ts`). Fetcher = server action existente que resuelve el scoping desde la sesión; key fija exportada + helper `refresh<Recurso>()`; polling/focus solo como red de seguridad.
+- Convención completa (y por qué el cache de SWR no choca con la regla de `localStorage`): skill `client-state-management`.
 
 ## Migraciones de base de datos (Prisma Migrate)
 

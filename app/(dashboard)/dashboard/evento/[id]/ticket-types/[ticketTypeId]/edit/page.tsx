@@ -18,7 +18,7 @@ import { TicketType } from "@/types/tickets";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Dashboard | Editar tipo de ticket",
+  title: "Dashboard | Editar tipo de entrada",
 };
 
 interface EditTicketTypePageProps {

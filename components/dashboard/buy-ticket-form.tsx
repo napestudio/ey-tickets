@@ -282,7 +282,7 @@ export default function BuyTicketForm({
                     >
                       <FormControl className="">
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar tipo de ticket" />
+                          <SelectValue placeholder="Seleccionar tipo de entrada" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>

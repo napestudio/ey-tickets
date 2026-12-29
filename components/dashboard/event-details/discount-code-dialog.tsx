@@ -175,7 +175,7 @@ export function DiscountCodeDialog({
           <DialogDescription>
             {code
               ? "Editar o eliminar este código"
-              : "Este código agrega un porcentaje de descuento en la compra de cualquier tipo de ticket"}
+              : "Este código agrega un porcentaje de descuento en la compra de cualquier tipo de entrada"}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

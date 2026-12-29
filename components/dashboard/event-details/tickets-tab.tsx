@@ -17,7 +17,7 @@ export default function TicketsTab({ evento }: { evento: Evento }) {
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Tipos de tickets</CardTitle>
+          <CardTitle>Tipos de entrada</CardTitle>
           <CardDescription>Administra tus tickets y precios</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -33,7 +33,7 @@ export default function TicketsTab({ evento }: { evento: Evento }) {
               className="flex items-center"
             >
               <Ticket className="mr-2 h-4 w-4" />
-              Agregar tipo de ticket
+              Agregar tipo de entrada
             </Link>
           </Button>
         </CardFooter>
