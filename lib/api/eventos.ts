@@ -2,6 +2,7 @@ import { cache } from "react";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { buildEventAccessFilter, SessionUser } from "../permissions";
+import { checkoutEventPaymentsWhere } from "./mercadopago-accounts";
 
 /**
  * Derives the event physical end date from the dates JSON string.
@@ -114,7 +115,7 @@ export const getSingleEvent = cache(async (eventId: string) => {
         where: { paymentMethod: { type: "DIGITAL" } },
         include: {
           paymentMethod: {
-            select: { type: true, apiKey: true },
+            select: { type: true },
           },
         },
       },
@@ -167,7 +168,13 @@ export const getSingleEventBySlug = cache(async (slug: string) => {
         },
       },
       eventPayments: {
-        where: { paymentMethod: { type: { in: ["DIGITAL", "TRANSFER"] } } },
+        // Solo métodos con los que hoy se puede cobrar (MP vinculado/activo)
+        where: {
+          AND: [
+            { paymentMethod: { type: { in: ["DIGITAL", "TRANSFER"] } } },
+            checkoutEventPaymentsWhere(),
+          ],
+        },
         include: {
           paymentMethod: {
             select: {
@@ -203,7 +210,8 @@ export const getEventById = cache(async (eventId: string) => {
         where: { status: { not: "DELETED" } },
       },
       eventPayments: {
-        include: { paymentMethod: true },
+        // Nunca incluir apiKey: este evento se serializa a componentes cliente
+        include: { paymentMethod: { omit: { apiKey: true } } },
       },
       discountCode: {
         where: { status: { not: "DELETED" } },

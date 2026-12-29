@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Plus, Landmark, Loader2 } from "lucide-react";
-import { PaymentMethod } from "@prisma/client";
+import type { SafePaymentMethod } from "@/types/payment-method";
+import { MercadoPagoAccountBadge } from "@/components/dashboard/mercadopago-account-badge";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -96,14 +97,14 @@ export default function AssignPaymentMethodDialog({
   eventId,
   assignedIds,
 }: {
-  methods: PaymentMethod[];
+  methods: SafePaymentMethod[];
   eventId: string;
   assignedIds: Set<string>;
 }) {
   const [open, setOpen] = useState(false);
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
-  const handleAssign = async (method: PaymentMethod) => {
+  const handleAssign = async (method: SafePaymentMethod) => {
     if (loadingId) return;
     setLoadingId(method.id);
     try {
@@ -175,11 +176,7 @@ export default function AssignPaymentMethodDialog({
                           <MethodIcon type={method.type} />
                           <div>
                             <div className="font-medium">{method.name}</div>
-                            {method.apiKey && (
-                              <div className="text-sm text-muted-foreground truncate max-w-37.5">
-                                {method.apiKey}
-                              </div>
-                            )}
+                            <MercadoPagoAccountBadge method={method} className="mt-1" />
                           </div>
                           {isLoading && (
                             <Loader2 className="h-4 w-4 animate-spin ml-auto" />

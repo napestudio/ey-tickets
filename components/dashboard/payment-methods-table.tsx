@@ -36,7 +36,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-import { PaymentMethod } from "@prisma/client";
+import type { SafePaymentMethod } from "@/types/payment-method";
+import { MercadoPagoAccountBadge } from "./mercadopago-account-badge";
 import AssignPaymentMethodButton from "./assign-payment-method-button";
 import { EditPaymentMethodDialog } from "./edit-payment-method-dialog";
 import { User } from "@/types/user";
@@ -54,19 +55,19 @@ export default function PaymentMethodsTable({
 }: {
   sellers?: User[];
   eventId?: string;
-  methods: PaymentMethod[];
+  methods: SafePaymentMethod[];
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isAlertDialogOpen, setIsAlertDialogOpen] = useState(false);
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>();
+  const [selectedMethod, setSelectedMethod] = useState<SafePaymentMethod>();
 
-  const handleEditSettings = (paymentMethod: PaymentMethod) => {
+  const handleEditSettings = (paymentMethod: SafePaymentMethod) => {
     setSelectedMethod(paymentMethod);
     setIsEditDialogOpen(true);
   };
 
-  const handleOpenAlert = (paymentMethod: PaymentMethod) => {
+  const handleOpenAlert = (paymentMethod: SafePaymentMethod) => {
     setSelectedMethod(paymentMethod);
     setIsAlertDialogOpen(true);
   };
@@ -235,11 +236,7 @@ export default function PaymentMethodsTable({
                       )}
                       <div>
                         <div className="font-medium">{method.name}</div>
-                        {method.apiKey && (
-                          <div className="text-sm text-muted-foreground truncate max-w-37.5">
-                            {method.apiKey}
-                          </div>
-                        )}
+                        <MercadoPagoAccountBadge method={method} className="mt-1" />
                       </div>
                     </div>
                   </TableCell>

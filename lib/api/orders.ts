@@ -1,5 +1,14 @@
 import {prisma} from "../prisma";
 import { getStats } from "./eventos";
+import { checkoutEventPaymentsWhere } from "./mercadopago-accounts";
+
+export type BuyerData = {
+  name: string;
+  lastName: string;
+  dni: string;
+  email: string;
+  phone: string;
+};
 
 export async function createOrder(data: any) {
   return await prisma.order.create({
@@ -26,7 +35,13 @@ export async function getOrderById(orderId: string) {
         include: {
           discountCode: true,
           eventPayments: {
-            where: { paymentMethod: { type: { in: ["DIGITAL", "TRANSFER"] } } },
+            // Solo métodos con los que hoy se puede cobrar (MP vinculado/activo)
+            where: {
+              AND: [
+                { paymentMethod: { type: { in: ["DIGITAL", "TRANSFER"] } } },
+                checkoutEventPaymentsWhere(),
+              ],
+            },
             include: {
               paymentMethod: {
                 select: {
@@ -92,13 +107,25 @@ export async function getPaidOrdersDataByEvent(eventId: string) {
   });
 }
 
-// Crear type para order
-export async function updateOrder(orderId: string, orderData: any) {
-  return await prisma.order.update({
-    where: {
-      id: orderId,
-    },
-    data: orderData,
+/**
+ * Guarda los datos del comprador en una orden que sigue PENDING.
+ * Devuelve count 0 si la orden ya fue procesada/expiró.
+ */
+export async function saveBuyerData(
+  orderId: string,
+  data: BuyerData & { paymentMethodId?: string },
+) {
+  return await prisma.order.updateMany({
+    where: { id: orderId, status: "PENDING" },
+    data,
+  });
+}
+
+/** Única transición que el cliente puede pedir: PENDING → EXPIRED. */
+export async function expirePendingOrder(orderId: string) {
+  return await prisma.order.updateMany({
+    where: { id: orderId, status: "PENDING" },
+    data: { status: "EXPIRED" },
   });
 }
 
@@ -124,14 +151,7 @@ export async function getOrderByCustomizationToken(token: string) {
 
 export async function markOrderAwaitingTransfer(
   orderId: string,
-  data: {
-    name: string;
-    lastName: string;
-    dni: string;
-    email: string;
-    phone: string;
-    paymentMethodId: string;
-  },
+  data: BuyerData & { paymentMethodId: string },
 ) {
   return await prisma.order.updateMany({
     where: { id: orderId, status: "PENDING" },

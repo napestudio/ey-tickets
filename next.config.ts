@@ -3,7 +3,7 @@
 const nextConfig = {
   env: {
     apiKey: process.env.API_KEY,
-    MP_ACCESS_TOKEN: process.env.MP_ACCESS_TOKEN,
+    // No agregar acá secretos de MercadoPago: `env` los inlinea en el bundle del cliente.
     GOOGLE_ID: process.env.GOOGLE_ID,
     GOOGLE_SECRET: process.env.GOOGLE_SECRET,
     GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,

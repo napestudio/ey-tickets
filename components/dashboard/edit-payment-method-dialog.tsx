@@ -3,8 +3,8 @@
 import type React from "react";
 import Link from "next/link";
 
-import { useState } from "react";
-import { Wallet, Landmark, DollarSign } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -46,9 +46,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
-import { updatePaymentMethod } from "@/lib/actions";
-import { PaymentMethod, PaymentType } from "@prisma/client";
+import {
+  getMercadoPagoLinkConfig,
+  unlinkMercadoPagoPaymentMethod,
+  updatePaymentMethod,
+} from "@/lib/actions";
 import { toast } from "../ui/use-toast";
+import type { SafePaymentMethod } from "@/types/payment-method";
+import type { PaymentMethodInput } from "@/lib/validation/payment-method";
+import { ConnectMercadoPagoButton } from "./connect-mercadopago-button";
+import { MercadoPagoAccountBadge } from "./mercadopago-account-badge";
 
 const paymentMethodSchema = z.object({
   type: z.enum(["CASH", "DIGITAL", "TRANSFER"], {
@@ -77,7 +84,7 @@ type PaymentMethodForm = z.infer<typeof paymentMethodSchema>;
 
 interface EditCustomerSettingsDialogProps {
   sellers?: User[];
-  paymentMethod: PaymentMethod;
+  paymentMethod: SafePaymentMethod;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -88,66 +95,118 @@ export function EditPaymentMethodDialog({
   open,
   onOpenChange,
 }: EditCustomerSettingsDialogProps) {
+  const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUnlinking, setIsUnlinking] = useState(false);
+  const [oauthEnabled, setOauthEnabled] = useState<boolean | null>(null);
+
+  const isDigital = paymentMethod.type === "DIGITAL";
+
+  useEffect(() => {
+    if (!open || !isDigital || oauthEnabled !== null) return;
+    getMercadoPagoLinkConfig()
+      .then((config) => setOauthEnabled(config.oauthEnabled))
+      .catch(() => setOauthEnabled(false));
+  }, [open, isDigital, oauthEnabled]);
 
   const form = useForm<PaymentMethodForm>({
     resolver: zodResolver(paymentMethodSchema),
     defaultValues: {
-      type: paymentMethod.type as "CASH" | "DIGITAL" | "TRANSFER",
+      type: paymentMethod.type,
       accountName: paymentMethod.name || "",
-      apiKey: paymentMethod.apiKey || "",
-      cbu: (paymentMethod as PaymentMethod & { cbu?: string }).cbu || "",
-      alias: (paymentMethod as PaymentMethod & { alias?: string }).alias || "",
-      transferEmail:
-        (paymentMethod as PaymentMethod & { transferEmail?: string })
-          .transferEmail || "",
-      instructions:
-        (paymentMethod as PaymentMethod & { instructions?: string })
-          .instructions || "",
+      // El token nunca viaja al cliente: vacío = mantener el actual
+      apiKey: "",
+      cbu: paymentMethod.cbu || "",
+      alias: paymentMethod.alias || "",
+      transferEmail: paymentMethod.transferEmail || "",
+      instructions: paymentMethod.instructions || "",
       enabled: paymentMethod.enabled,
       seller: paymentMethod.userId || "",
-      commissionPercentage:
-        (paymentMethod as PaymentMethod & { commissionPercentage?: number })
-          .commissionPercentage ?? undefined,
+      commissionPercentage: paymentMethod.commissionPercentage ?? undefined,
     },
   });
 
   const selectedMethod = paymentMethod.type;
+  const linkedAccount = paymentMethod.mercadoPagoAccount;
+
+  const handleLinked = () => {
+    toast({ title: "Cuenta de MercadoPago vinculada" });
+    router.refresh();
+  };
+
+  const handleUnlink = async () => {
+    if (
+      !window.confirm(
+        "¿Desvincular la cuenta de MercadoPago? Los eventos que usan este método dejan de mostrar MercadoPago hasta que la vuelvas a vincular.",
+      )
+    ) {
+      return;
+    }
+    setIsUnlinking(true);
+    try {
+      await unlinkMercadoPagoPaymentMethod(paymentMethod.id);
+      toast({ title: "Cuenta desvinculada" });
+      router.refresh();
+      onOpenChange(false);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "No se pudo desvincular la cuenta",
+        description: (error as Error).message,
+      });
+    } finally {
+      setIsUnlinking(false);
+    }
+  };
+
+  const buildPayload = (data: PaymentMethodForm): PaymentMethodInput => {
+    const commissionPercentage = data.commissionPercentage ?? null;
+    switch (data.type) {
+      case "CASH":
+        return {
+          type: "CASH",
+          name: data.accountName,
+          userId: data.seller,
+          enabled: data.enabled,
+        };
+      case "DIGITAL":
+        return {
+          type: "DIGITAL",
+          name: data.accountName,
+          apiKey: data.apiKey,
+          enabled: data.enabled,
+          commissionPercentage,
+        };
+      case "TRANSFER":
+        return {
+          type: "TRANSFER",
+          name: data.accountName,
+          cbu: data.cbu,
+          alias: data.alias,
+          transferEmail: data.transferEmail,
+          instructions: data.instructions,
+          enabled: data.enabled,
+          commissionPercentage,
+        };
+    }
+  };
 
   const onSubmit = async (data: PaymentMethodForm) => {
     setIsSubmitting(true);
-
     try {
-      const payload = {
-        name: data.accountName,
-        type: data.type as PaymentType,
-        producerId: paymentMethod.producerId,
-        userId: data.type === "CASH" ? data.seller : undefined,
-        apiKey: data.type === "DIGITAL" ? data.apiKey : null,
-        cbu: data.type === "TRANSFER" ? data.cbu || null : null,
-        alias: data.type === "TRANSFER" ? data.alias || null : null,
-        transferEmail:
-          data.type === "TRANSFER" ? data.transferEmail || null : null,
-        instructions:
-          data.type === "TRANSFER" ? data.instructions || null : null,
-        enabled: data.enabled,
-        creatorId: paymentMethod.creatorId,
-        commissionPercentage: data.commissionPercentage ?? null,
-      };
-
-      await updatePaymentMethod(payload, paymentMethod.id);
-    } catch (error) {
-      console.error("Error actualizando método de pago", error);
-    } finally {
-      toast({
-        title: "Datos actualizados correctamente",
-      });
+      await updatePaymentMethod(buildPayload(data), paymentMethod.id);
+      toast({ title: "Datos actualizados correctamente" });
+      form.reset();
       onOpenChange(false);
+    } catch (error) {
+      toast({
+        variant: "destructive",
+        title: "Error actualizando método de pago",
+        description: (error as Error).message,
+      });
+    } finally {
       setIsSubmitting(false);
     }
-    form.reset();
-    onOpenChange(false);
-    setIsSubmitting(false);
   };
 
   return (
@@ -234,6 +293,63 @@ export function EditPaymentMethodDialog({
                     )}
 
                     {selectedMethod === "DIGITAL" && (
+                      <div className="rounded-lg border p-3 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-medium">
+                            Cuenta de MercadoPago
+                          </p>
+                          <MercadoPagoAccountBadge method={paymentMethod} />
+                        </div>
+                        {linkedAccount && (
+                          <p className="text-xs text-muted-foreground">
+                            {linkedAccount.nickname || linkedAccount.email || "Cuenta vinculada"}
+                            {!linkedAccount.liveMode && " · cuenta de prueba"}
+                          </p>
+                        )}
+                        {paymentMethod.mercadoPagoLinkState === "needs_reconnect" && (
+                          <p className="text-xs text-destructive">
+                            MercadoPago dejó de aceptar la vinculación (por
+                            ejemplo, si se revocó el acceso desde tu cuenta).
+                            Reconectala para volver a cobrar.
+                          </p>
+                        )}
+                        {!linkedAccount && oauthEnabled === true && (
+                          <p className="text-xs text-muted-foreground">
+                            Este método todavía no está vinculado: mientras
+                            tanto MercadoPago no aparece como medio de pago en
+                            los eventos que lo usan. Al vincularlo conserva sus
+                            eventos asignados.
+                          </p>
+                        )}
+                        {oauthEnabled === true && (
+                          <div className="flex flex-wrap items-start gap-2">
+                            <ConnectMercadoPagoButton
+                              size="sm"
+                              variant={linkedAccount ? "outline" : "default"}
+                              label={linkedAccount ? "Reconectar" : "Vincular cuenta"}
+                              getParams={() => ({
+                                reconnectPaymentMethodId: paymentMethod.id,
+                              })}
+                              onLinked={handleLinked}
+                            />
+                            {linkedAccount && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive"
+                                disabled={isUnlinking}
+                                onClick={handleUnlink}
+                              >
+                                {isUnlinking ? "Desvinculando..." : "Desvincular"}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedMethod === "DIGITAL" && oauthEnabled === false && !linkedAccount && (
                       <FormField
                         control={form.control}
                         name="apiKey"
@@ -242,7 +358,13 @@ export function EditPaymentMethodDialog({
                             <FormLabel>Access Token MercadoPago</FormLabel>
                             <FormControl>
                               <Input
-                                placeholder="Ingresa el Access Token de MercadoPago"
+                                type="password"
+                                autoComplete="off"
+                                placeholder={
+                                  paymentMethod.hasManualToken
+                                    ? "Token cargado — dejá vacío para mantenerlo"
+                                    : "Ingresa el Access Token de MercadoPago"
+                                }
                                 {...field}
                               />
                             </FormControl>

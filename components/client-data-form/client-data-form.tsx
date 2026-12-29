@@ -5,9 +5,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { Loader2 } from "lucide-react";
 
-import { createFreeTicket, createTransferOrder, updateOrder } from "@/lib/actions";
+import { createFreeTicket, createTransferOrder } from "@/lib/actions";
 import { Order } from "@/types/order";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createMercadoPagoOrder } from "@/lib/mercadopago";
 import { inputClass } from "@/components/website/Contactform";
@@ -34,12 +34,8 @@ type FormValues = z.infer<typeof formSchema>;
 export default function UserDataForm({ order }: { order: Order }) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
-  const [hasDiscount, setHasDiscount] = useState(false);
-  const [discountPercent, setDiscountPercent] = useState<number | null>(null);
-  const [isFree, setIsFree] = useState(false);
 
   const orderId = order?.id;
-  const producerId = order?.event!?.producerId;
 
   const transferPayment = order.event?.eventPayments?.find(
     (ep) => ep.paymentMethod.type === "TRANSFER"
@@ -49,21 +45,6 @@ export default function UserDataForm({ order }: { order: Order }) {
   );
   // El mapa de asientos todavía no soporta esperas largas de transferencia (el hold expira rápido)
   const hasTransfer = !order.seatId && Boolean(transferPayment);
-
-  const totalWithDiscount = hasDiscount
-    ? order.ticketType!.price - order.ticketType!.price * (discountPercent! / 100)
-    : order.ticketType!.price;
-
-  useEffect(() => {
-    const matchingCode = order?.event?.discountCode?.find(
-      (discount) => discount.id === order.discountCode
-    );
-    if (matchingCode) {
-      setHasDiscount(true);
-      setDiscountPercent(matchingCode.discount);
-      setIsFree(matchingCode.discount === 100);
-    }
-  }, [order]);
 
   const {
     register,
@@ -91,25 +72,22 @@ export default function UserDataForm({ order }: { order: Order }) {
     };
   }
 
-  const isTicketFree = Boolean(order.ticketType!.isFree || isFree);
+  // El total (descuentos y costo de servicio incluidos) lo calculó el servidor al
+  // crear la orden; el servidor vuelve a verificarlo en createFreeTicket.
+  const isTicketFree = Boolean(order.ticketType?.isFree) || order.totalPrice === 0;
 
   async function onSubmitMp(values: FormValues) {
     setIsLoading(true);
     const orderData = buildOrderData(values);
 
     if (isTicketFree) {
-      await createFreeTicket(orderData, orderId!, producerId);
+      await createFreeTicket(orderId!, orderData);
+      router.refresh();
       return;
     }
 
-    const product = {
-      title: order.ticketType!.title,
-      price: totalWithDiscount,
-      quantity: order.quantity,
-      eventId: order.eventId,
-    };
-
-    await createMercadoPagoOrder(product, orderData, orderId!, producerId);
+    // El monto lo calcula el servidor a partir de la orden (Order.totalPrice)
+    await createMercadoPagoOrder(orderId!, orderData);
   }
 
   async function onSubmitTransfer(values: FormValues) {
@@ -117,7 +95,8 @@ export default function UserDataForm({ order }: { order: Order }) {
     const orderData = buildOrderData(values);
 
     if (isTicketFree) {
-      await createFreeTicket(orderData, orderId!, producerId);
+      await createFreeTicket(orderId!, orderData);
+      router.refresh();
       return;
     }
 

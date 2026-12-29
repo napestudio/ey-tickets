@@ -1,15 +1,10 @@
 import Box from "@/components/dashboard/box";
 import PaymentMethodsTable from "@/components/dashboard/payment-methods-table";
-import {
-  getPaymentMethodsByProducerId,
-  getPaymentMethodsByCreatorId,
-  getUsersByType,
-} from "@/lib/actions";
-import { isOrgAdmin } from "@/lib/permissions";
+import { getMyPaymentMethods, getUsersByType } from "@/lib/actions";
+import { isMercadoPagoOAuthEnabled } from "@/lib/api/mercadopago-config";
 import { Session } from "next-auth";
 
 export default async function PaymentMethodsLoader({
-  session,
   eventId,
   producerId,
 }: {
@@ -19,15 +14,8 @@ export default async function PaymentMethodsLoader({
 }) {
   const sellers = await getUsersByType(producerId, "SELLER");
 
-  const { id, isSuperAdmin, role } = session.user;
-
-  let methods;
-
-  if (isSuperAdmin || isOrgAdmin(role)) {
-    methods = await getPaymentMethodsByProducerId(producerId);
-  } else {
-    methods = await getPaymentMethodsByCreatorId(id);
-  }
+  // Admins ven todos los de la productora; el resto, los que crearon (lo resuelve la action)
+  const methods = await getMyPaymentMethods();
 
   // Exclude CASH (Punto de Venta) from the payment methods page — managed separately
   const filtered = eventId
@@ -38,11 +26,27 @@ export default async function PaymentMethodsLoader({
     return <Box>No hay Métodos de Pago creados</Box>;
   }
 
+  const needsLinking = filtered.some(
+    (m) =>
+      m.type === "DIGITAL" &&
+      (m.mercadoPagoLinkState === "unlinked" ||
+        m.mercadoPagoLinkState === "needs_reconnect"),
+  );
+
   return (
-    <PaymentMethodsTable
-      methods={filtered}
-      eventId={eventId}
-      sellers={sellers}
-    />
+    <div className="space-y-4">
+      {needsLinking && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          {isMercadoPagoOAuthEnabled()
+            ? "Tenés métodos de MercadoPago sin vincular o que requieren reconexión: mientras tanto MercadoPago no aparece como medio de pago en esos eventos. Editá el método y tocá \"Vincular cuenta\"."
+            : "Tenés métodos de MercadoPago que requieren reconexión: mientras tanto MercadoPago no aparece como medio de pago en esos eventos."}
+        </div>
+      )}
+      <PaymentMethodsTable
+        methods={filtered}
+        eventId={eventId}
+        sellers={sellers}
+      />
+    </div>
   );
 }

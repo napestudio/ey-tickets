@@ -31,12 +31,11 @@ import {
 
 interface CreateEventWizardProps {
   producerId: string;
-  creatorId: string;
   producerState?: string;
   producerCity?: string;
 }
 
-export function CreateEventWizard({ producerId, creatorId, producerState, producerCity }: CreateEventWizardProps) {
+export function CreateEventWizard({ producerId, producerState, producerCity }: CreateEventWizardProps) {
   const router = useRouter();
   const { toast } = useToast();
   const isCompletingRef = useRef(false);
@@ -253,8 +252,6 @@ export function CreateEventWizard({ producerId, creatorId, producerState, produc
       )}
       {currentStep === 6 && (
         <Step7PaymentMethods
-          producerId={producerId}
-          creatorId={creatorId}
           isLoading={isTransitioning}
           onComplete={handleStep6Complete}
           onBack={handleBack}
