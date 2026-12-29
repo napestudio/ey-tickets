@@ -30,6 +30,8 @@ interface MobileSidebarProps {
   session: Session;
   producerName: string | null;
   producerImage: string | null;
+  /** null = no producer (e.g. SUPERADMIN): the stock widget is not rendered. */
+  initialStockAvailable: number | null;
 }
 
 export function MobileSidebar({
@@ -37,6 +39,7 @@ export function MobileSidebar({
   session,
   producerName,
   producerImage,
+  initialStockAvailable,
 }: MobileSidebarProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -221,9 +224,11 @@ export function MobileSidebar({
           })}
         </div>
 
-        <div className="px-0 pb-2">
-          <ProducerStockWidget />
-        </div>
+        {initialStockAvailable !== null && (
+          <div className="px-0 pb-2">
+            <ProducerStockWidget initialAvailable={initialStockAvailable} />
+          </div>
+        )}
 
         <div className="p-4 mt-2 border-t border-neutral-700">
           <div className="flex items-center gap-3 px-4 py-3">

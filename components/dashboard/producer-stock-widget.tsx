@@ -4,73 +4,62 @@ import Link from "next/link";
 import { Ticket } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProducerStockSummary } from "@/hooks/use-producer-stock-summary";
-import { useRef, useState } from "react";
-import { gsap } from "@/lib/gsap";
+import { useRef } from "react";
 import useIsomorphicLayoutEffect from "@/hooks/useIsometricLayoutEffect";
 
 const FLASH_RED = "#f87171";
 const FLASH_GREEN = "#4ade80";
 const TRANSLATE_Y = 45;
 
-export function ProducerStockWidget() {
-  const { summary, isLoading } = useProducerStockSummary();
-  const [displayValue, setDisplayValue] = useState<number | null>(null);
+// Same motion the gsap timelines produced: the clone travels 45px over 2s
+// and shrinks/fades out between 0.5s and 1.5s. Web Animations API keeps
+// gsap (+ its plugins) out of every dashboard page bundle.
+const DECREASE_FRAMES: Keyframe[] = [
+  { transform: "translateY(0) scale(1)", opacity: 1, offset: 0 },
+  { transform: `translateY(-${TRANSLATE_Y * 0.25}px) scale(1)`, opacity: 1, offset: 0.25 },
+  { transform: `translateY(-${TRANSLATE_Y * 0.75}px) scale(0.5)`, opacity: 0, offset: 0.75 },
+  { transform: `translateY(-${TRANSLATE_Y}px) scale(0.5)`, opacity: 0, offset: 1 },
+];
+const INCREASE_FRAMES: Keyframe[] = [
+  { transform: `translateY(-${TRANSLATE_Y}px) scale(1.5)`, opacity: 1, offset: 0 },
+  { transform: `translateY(-${TRANSLATE_Y * 0.75}px) scale(1.5)`, opacity: 1, offset: 0.25 },
+  { transform: `translateY(-${TRANSLATE_Y * 0.25}px) scale(0.5)`, opacity: 0, offset: 0.75 },
+  { transform: "translateY(0) scale(0.5)", opacity: 0, offset: 1 },
+];
 
-  const available = summary?.available ?? null;
+/** `initialAvailable` comes from the dashboard layout (server render). */
+export function ProducerStockWidget({
+  initialAvailable,
+}: {
+  initialAvailable?: number;
+}) {
+  const { available, isLoading } = useProducerStockSummary(initialAvailable);
+
   const prevAvailable = useRef<number | null>(null);
-  const valueRef = useRef<HTMLParagraphElement>(null);
   const valueCloneRef = useRef<HTMLParagraphElement>(null);
-  const wrapperRef = useRef<HTMLDivElement>(null);
 
   useIsomorphicLayoutEffect(() => {
     if (available === null) return;
 
     const prev = prevAvailable.current;
     prevAvailable.current = available;
-
-    if (prev === null || prev === available) {
-      setDisplayValue(available);
-      return;
-    }
+    if (prev === null || prev === available) return;
 
     const el = valueCloneRef.current;
-    const wrapper = wrapperRef.current;
-    if (!el || !wrapper) return;
-    setDisplayValue(available);
-    const negativeTl = gsap
-      .timeline({ paused: true })
-      .to(el, {
-        y: -TRANSLATE_Y,
-        // opacity: 0,
-        duration: 2,
-      })
-      .to(el, { scale: 0.5, opacity: 0, duration: 1 }, "-=1.5");
-
-    const positiveTl = gsap
-      .timeline({ paused: true })
-      .to(el, {
-        y: 0,
-        scale: 1,
-        duration: 2,
-      })
-      .to(el, { scale: 0.5, opacity: 0, duration: 1 }, "-=1.5");
+    if (!el || typeof el.animate !== "function") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const isDecrease = available < prev;
-    if (isDecrease) {
-      gsap.set(el, { y: 0, opacity: 1, scale: 1, color: FLASH_RED });
-      negativeTl.play();
-    } else {
-      gsap.set(el, {
-        y: -TRANSLATE_Y,
-        opacity: 1,
-        scale: 1.5,
-        color: FLASH_GREEN,
-      });
-      positiveTl.play();
-    }
+    el.style.color = isDecrease ? FLASH_RED : FLASH_GREEN;
+    const animation = el.animate(isDecrease ? DECREASE_FRAMES : INCREASE_FRAMES, {
+      duration: 2000,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+    return () => animation.cancel();
   }, [available]);
 
-  if (isLoading && summary === null) {
+  if (isLoading && available === null) {
     return (
       <div className="mx-4 rounded-lg bg-neutral-800 px-4 py-3 animate-pulse">
         <div className="h-3 w-24 rounded bg-neutral-700 mb-2" />
@@ -79,14 +68,16 @@ export function ProducerStockWidget() {
     );
   }
 
-  if (summary === null) return null;
+  if (available === null) return null;
 
   const valueColor =
     available === 0
       ? "text-red-400"
-      : available! <= 29
+      : available <= 29
         ? "text-red-300"
         : "text-ey-turquoise-dark";
+
+  const formatted = available.toLocaleString("es-AR");
 
   return (
     <Link
@@ -95,24 +86,16 @@ export function ProducerStockWidget() {
     >
       <Ticket className={cn("h-5 w-5 shrink-0", valueColor)} />
       <div className="min-w-0">
-        <div ref={wrapperRef} className="relative leading-none">
-          <p
-            ref={valueRef}
-            className={cn("text-xl font-semibold leading-none", valueColor)}
-          >
-            {displayValue !== null
-              ? displayValue.toLocaleString("es-AR")
-              : (available ?? 0).toLocaleString("es-AR")}
+        <div className="relative leading-none">
+          <p className={cn("text-xl font-semibold leading-none", valueColor)}>
+            {formatted}
           </p>
           <p
             ref={valueCloneRef}
-            className={cn(
-              "text-xl font-semibold leading-none absolute top-0 text-white/0",
-            )}
+            aria-hidden="true"
+            className="text-xl font-semibold leading-none absolute top-0 opacity-0 pointer-events-none"
           >
-            {displayValue !== null
-              ? displayValue.toLocaleString("es-AR")
-              : (available ?? 0).toLocaleString("es-AR")}
+            {formatted}
           </p>
         </div>
         <p className="text-xs text-neutral-400 leading-none mt-1">

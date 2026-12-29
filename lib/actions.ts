@@ -430,6 +430,9 @@ export async function adjustTicketStock(
     const ticketType = await TicketTypes.getTicketTypesById(ticketTypeId);
     if (ticketType) {
       revalidatePath(`/dashboard/evento/ticket-types/${ticketType.eventId}`);
+      // Includes the edit page where the adjustment is made (no client-side
+      // router.refresh() needed — it caused a second full render).
+      revalidatePath(`/dashboard/evento/${ticketType.eventId}`, "layout");
     }
     return result;
   } catch (error) {
@@ -2186,10 +2189,11 @@ export async function removeMemberAllocationAction(userId: string) {
   revalidatePath("/dashboard/ticket-stock");
 }
 
-export async function getProducerStockSummaryAction() {
+/** Fetcher of the sidebar "Disponibles" widget (hooks/use-producer-stock-summary.ts). */
+export async function getProducerStockAvailableAction(): Promise<number | null> {
   const session = await getSession();
   if (!session?.user?.producerId) return null;
-  return TicketStock.getProducerStockSummary(session.user.producerId);
+  return TicketStock.getProducerAvailableStock(session.user.producerId);
 }
 
 export async function getActiveFeaturedEvents() {

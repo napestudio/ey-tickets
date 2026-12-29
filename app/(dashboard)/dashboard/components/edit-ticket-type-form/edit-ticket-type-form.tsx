@@ -182,7 +182,8 @@ export default function EditTycketTypeForm({
       setStockDialogOpen(false);
       setStockAmount(0);
       setStockReason("");
-      router.refresh();
+      // adjustTicketStock already revalidates this page; router.refresh()
+      // here re-rendered the whole tree a second time.
       refreshProducerStockSummary();
     } catch (error) {
       toast({

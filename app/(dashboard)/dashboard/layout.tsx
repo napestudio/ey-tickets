@@ -7,7 +7,8 @@ import { MobileSidebar } from "@/components/dashboard/mobile-nav";
 import SessionProvider from "@/components/session-provider/session-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { getSidebarNav } from "./lib/config/dashboard-navigation";
-import { getProducerById } from "@/lib/api/producers";
+import { getProducerHeader } from "@/lib/api/producers";
+import { getProducerAvailableStock } from "@/lib/api/ticket-stock";
 import UserVerificationToast from "./components/user-verification-toast/user-verification-toast";
 
 export const metadata: Metadata = {
@@ -28,9 +29,15 @@ export default async function DashboardLayout({
 
   const sidebarNav = getSidebarNav(session.user.role);
 
-  const producer = session.user.producerId
-    ? await getProducerById(session.user.producerId)
-    : null;
+  // Shell data in parallel. The initial stock value is handed to the sidebar
+  // widget as SWR fallbackData, so it renders without a client round trip.
+  const producerId = session.user.producerId;
+  const [producer, initialStockAvailable] = producerId
+    ? await Promise.all([
+        getProducerHeader(producerId),
+        getProducerAvailableStock(producerId),
+      ])
+    : [null, null];
 
   return (
     <>
@@ -40,6 +47,7 @@ export default async function DashboardLayout({
           session={session}
           producerName={producer?.name ?? null}
           producerImage={producer?.logo ?? null}
+          initialStockAvailable={initialStockAvailable}
         />
         <div className="flex min-h-svh gap-8 py-5 p-4 md:pl-0 md:py-8 mx-auto w-full bg-white">
           <div className="bg-neutral-900 text-neutral-50 max-md:hidden w-60 shrink-0 fixed top-0 h-svh flex flex-col overflow-y-auto shadow-md">
@@ -48,6 +56,7 @@ export default async function DashboardLayout({
               items={sidebarNav}
               producerName={producer?.name ?? null}
               producerImage={producer?.logo ?? null}
+              initialStockAvailable={initialStockAvailable}
             />
           </div>
           <div className="flex flex-col md:ml-55 lg:ml-60  flex-1 pb-12 md:pl-10 min-w-0">

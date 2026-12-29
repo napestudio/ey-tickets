@@ -25,42 +25,65 @@ export async function getProducerTotalPool(producerId: string): Promise<number> 
   return result._sum.quantity ?? 0;
 }
 
-export async function getProducerStockSummary(
+type ProducerPoolTotals = Omit<StockSummary, "soldTickets">;
+
+/** The three pool aggregates that define `available` (see skill ticket-stock-flow). */
+async function getProducerPoolTotals(
   producerId: string
-): Promise<StockSummary> {
-  const [packages, ticketTypesUsage, memberAllocations, soldOrders] =
-    await Promise.all([
-      prisma.ticketPackage.aggregate({
-        _sum: { quantity: true },
-        where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
-      }),
-      prisma.ticketType.aggregate({
-        _sum: { quantity: true },
-        where: {
-          event: { producerId },
-          NOT: { status: "DELETED" },
-        },
-      }),
-      prisma.memberTicketAllocation.aggregate({
-        _sum: { quantity: true },
-        where: { producerId },
-      }),
-      prisma.order.aggregate({
-        _sum: { quantity: true },
-        where: {
-          status: "PAID",
-          event: { producerId },
-        },
-      }),
-    ]);
+): Promise<ProducerPoolTotals> {
+  const [packages, ticketTypesUsage, memberAllocations] = await Promise.all([
+    prisma.ticketPackage.aggregate({
+      _sum: { quantity: true },
+      where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
+    }),
+    prisma.ticketType.aggregate({
+      _sum: { quantity: true },
+      where: {
+        event: { producerId },
+        NOT: { status: "DELETED" },
+      },
+    }),
+    prisma.memberTicketAllocation.aggregate({
+      _sum: { quantity: true },
+      where: { producerId },
+    }),
+  ]);
 
   const totalPool = packages._sum.quantity ?? 0;
   const usedByTicketTypes = ticketTypesUsage._sum.quantity ?? 0;
   const allocatedToMembers = memberAllocations._sum.quantity ?? 0;
-  const soldTickets = soldOrders._sum.quantity ?? 0;
   const available = totalPool - usedByTicketTypes - allocatedToMembers;
 
-  return { totalPool, usedByTicketTypes, allocatedToMembers, available, soldTickets };
+  return { totalPool, usedByTicketTypes, allocatedToMembers, available };
+}
+
+export async function getProducerStockSummary(
+  producerId: string
+): Promise<StockSummary> {
+  const [totals, soldOrders] = await Promise.all([
+    getProducerPoolTotals(producerId),
+    prisma.order.aggregate({
+      _sum: { quantity: true },
+      where: {
+        status: "PAID",
+        event: { producerId },
+      },
+    }),
+  ]);
+
+  return { ...totals, soldTickets: soldOrders._sum.quantity ?? 0 };
+}
+
+/**
+ * Only `available` (what the sidebar "Disponibles" widget shows). Skips the
+ * sold-orders aggregate of getProducerStockSummary — selling never changes
+ * `available` — and is what the widget polls.
+ */
+export async function getProducerAvailableStock(
+  producerId: string
+): Promise<number> {
+  const totals = await getProducerPoolTotals(producerId);
+  return totals.available;
 }
 
 export async function getMemberTicketAllocation(userId: string) {

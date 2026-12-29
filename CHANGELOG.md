@@ -19,6 +19,10 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Índices nuevos en `orders`, `ticket_orders`, `ticket_types`, `discount_codes` y `validator_tokens` para las consultas más usadas del dashboard (widget de stock, páginas de evento, ventas, reportes, validadores).
 - Dashboard más rápido: la sesión se resuelve con 1 consulta en vez de 3 en cada página y acción; las páginas del evento (ventas, canceladas, transferencias, validadores, imágenes, entradas, tipos de entrada, vender entrada, venta rápida) cargan solo lo que muestran y en paralelo; la lista de eventos ya no descarga todas las entradas emitidas; la pantalla de Entradas obtiene las ventas de todos los tipos en una sola consulta (antes, una por tarjeta); el reporte de evento pasa de 18 a 12 consultas con resultados idénticos.
 
+- Widget "Disponibles" del menú: el valor llega ya calculado con la página (antes aparecía un esqueleto y se pedía después), se actualiza cada 2 minutos en vez de cada 30 segundos y la animación ya no carga la librería gsap en todas las pantallas del panel.
+- Las pantallas del panel muestran un esqueleto con la forma de la página mientras cargan, en lugar de un spinner a pantalla completa.
+- Ajustar stock y configurar el mapa de un evento ya no recargan la página dos veces.
+
 ### Corregido
 - Pausar/activar/eliminar un tipo de entrada desde la pantalla de Entradas ahora refresca la tarjeta (revalidaba `/dashboard/evento/undefined`) y el aviso de éxito solo aparece si la acción salió bien.
 
