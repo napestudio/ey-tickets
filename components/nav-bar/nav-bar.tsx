@@ -11,6 +11,14 @@ export default function NavBar() {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
 
+  // Close on navigation. Adjusting state during render (instead of in an
+  // effect) is React's recommended pattern for reacting to a changed value.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
+    setIsOpen(false);
+  }
+
   const menuRef = useRef<HTMLDivElement>(null);
   const linksRef = useRef<HTMLDivElement>(null);
   const line1Ref = useRef<HTMLSpanElement>(null);
@@ -64,11 +72,6 @@ export default function NavBar() {
     if (!tlRef.current) return;
     isOpen ? tlRef.current.play() : tlRef.current.reverse();
   }, [isOpen]);
-
-  // Cerrar al navegar
-  useEffect(() => {
-    setIsOpen(false);
-  }, [pathname]);
 
   if (
     pathname.startsWith("/validar") ||

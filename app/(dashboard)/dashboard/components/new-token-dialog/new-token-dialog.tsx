@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/components/ui/use-toast";
 import { createValidatorToken } from "@/lib/actions";
 import { Dices, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -53,13 +53,19 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
     },
   });
 
-  useEffect(() => {
-    setRandomCode(generateRandomCode());
-  }, []);
+  function handleOpenChange(nextOpen: boolean) {
+    // Fresh code and form on every open: `token` is unique, so reusing the
+    // previous code would make the next creation fail.
+    if (nextOpen) {
+      setRandomCode(generateRandomCode());
+      form.reset();
+    }
+    setOpen(nextOpen);
+  }
 
-  function onSubmit(values: z.infer<typeof formSchema>) {
+  async function onSubmit(values: z.infer<typeof formSchema>) {
     try {
-      createValidatorToken({
+      await createValidatorToken({
         token: randomCode,
         notes: values.notes || "",
         eventId,
@@ -77,7 +83,7 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button size="sm">
           <Plus className="mr-2 h-4 w-4" />
@@ -102,7 +108,7 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
         </div>
         <Form {...form}>
           <form
-            onSubmit={form.handleSubmit((values: any) => onSubmit(values))}
+            onSubmit={form.handleSubmit(onSubmit)}
             className="space-y-8 w-full"
           >
             <FormField

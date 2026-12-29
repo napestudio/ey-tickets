@@ -78,9 +78,6 @@ export function InviteUserDialog({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
-  const [expirationDate, setExpirationDate] = useState<Date | undefined>(
-    new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 días a partir de hoy
-  );
 
   const timeZone = "America/Argentina/Buenos_Aires";
   const today = toZonedTime(new Date(), timeZone);

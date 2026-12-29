@@ -51,9 +51,13 @@ export function MobileSidebar({
       .map((item) => item.title),
   );
 
-  useEffect(() => {
+  // Close on navigation. Adjusting state during render (instead of in an
+  // effect) is React's recommended pattern for reacting to a changed value.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
     setOpen(false);
-  }, [pathname]);
+  }
 
   useEffect(() => {
     if (open) {
