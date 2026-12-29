@@ -1,5 +1,5 @@
 "use client";
-import { updateOrder } from "@/lib/actions";
+import { expireOrder } from "@/lib/actions";
 import { Order } from "@/types/order";
 import { useCallback, useEffect, useState } from "react";
 
@@ -16,7 +16,7 @@ export default function OrderTimeOut({ order }: { order: Order }) {
 
     if (timeLeft <= 0) {
       if (order.status === "PENDING") {
-        updateOrder({ status: "EXPIRED" }, orderId as string);
+        expireOrder(orderId as string);
       }
       return 0;
     }

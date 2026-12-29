@@ -86,6 +86,7 @@ model User {
   featuredEvents         FeaturedEvent[]         @relation("FeaturedEventCreatedBy")
   canceledTicketOrders   CanceledTicketOrder[]
   transferConfirmations  Order[]                 @relation("TransferOrderConfirmations")
+  connectedMercadoPagoAccounts MercadoPagoAccount[] @relation("ConnectedMercadoPagoAccounts")
 }
 
 model UserConfiguration {
@@ -130,6 +131,7 @@ model Producer {
   ticketPackages          TicketPackage[]
   memberTicketAllocations MemberTicketAllocation[]
   venues                  Venue[]
+  mercadoPagoAccounts     MercadoPagoAccount[]
 
   @@map("producers")
 }
@@ -573,7 +575,9 @@ model PaymentMethod {
   producerId           String
   userId               String? // Solo se usa si es CASH
   creatorId            String // Usuario que creó este método
-  apiKey               String? // Solo para métodos tipo DIGITAL (ej: MP)
+  // Access Token cargado a mano (legacy). Solo se usa mientras la vinculación
+  // OAuth no está configurada (ver lib/api/mercadopago-config.ts). Nunca exponerlo al cliente.
+  apiKey               String?
   cbu                  String? // CBU/CVU para transferencias
   alias                String? // Alias CBU para transferencias
   transferEmail        String? // Email para transferencias
@@ -588,8 +592,41 @@ model PaymentMethod {
   creator  User           @relation("CreatedPaymentMethods", fields: [creatorId], references: [id])
   events   EventPayment[]
   orders   Order[]
+  mercadoPagoAccount MercadoPagoAccount?
 
   @@map("payment_methods")
+}
+
+// Cuenta de MercadoPago vinculada por OAuth a un PaymentMethod DIGITAL.
+// Los tokens se guardan cifrados (lib/crypto/secret-box.ts) y solo se leen
+// desde lib/api/mercadopago-accounts.ts — nunca seleccionarlos en queries que
+// vuelvan al cliente.
+model MercadoPagoAccount {
+  id              String                   @id @default(cuid())
+  paymentMethodId String                   @unique
+  producerId      String
+  mpUserId        String // collector_id de la cuenta vinculada
+  nickname        String?
+  email           String?
+  accessTokenEnc  String
+  refreshTokenEnc String
+  publicKey       String?
+  liveMode        Boolean
+  expiresAt       DateTime
+  status          MercadoPagoAccountStatus @default(ACTIVE)
+  lastRefreshedAt DateTime?
+  lastError       String?
+  connectedById   String
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  paymentMethod PaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Cascade)
+  producer      Producer      @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  connectedBy   User          @relation("ConnectedMercadoPagoAccounts", fields: [connectedById], references: [id])
+
+  @@unique([producerId, mpUserId])
+  @@index([status, expiresAt])
+  @@map("mercadopago_accounts")
 }
 
 model EventPayment {
@@ -787,6 +824,11 @@ enum PaymentType {
   CASH
   DIGITAL
   TRANSFER
+}
+
+enum MercadoPagoAccountStatus {
+  ACTIVE
+  NEEDS_RECONNECT
 }
 
 enum GlobalStatus {

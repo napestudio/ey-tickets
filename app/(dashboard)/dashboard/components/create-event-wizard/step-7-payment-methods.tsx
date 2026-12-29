@@ -5,20 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Loader2, Landmark, CreditCard, Banknote, Plus } from "lucide-react";
 import Box from "@/components/dashboard/box";
 import { useToast } from "@/components/ui/use-toast";
-import { getPaymentMethodsByProducerId } from "@/lib/actions";
+import { getProducerPaymentMethods } from "@/lib/actions";
 import { AddPaymentMethodDialog } from "@/components/dashboard/add-payment-method-dialog";
+import { MercadoPagoAccountBadge } from "@/components/dashboard/mercadopago-account-badge";
+import type { SafePaymentMethod } from "@/types/payment-method";
 
-type PaymentType = "CASH" | "DIGITAL" | "TRANSFER";
-
-type PaymentMethod = {
-  id: string;
-  type: PaymentType;
-  name: string | null;
-  apiKey: string | null;
-  cbu: string | null;
-  alias: string | null;
-  enabled: boolean;
-};
+type PaymentType = SafePaymentMethod["type"];
 
 const TYPE_LABELS: Record<PaymentType, string> = {
   CASH: "Punto de venta",
@@ -56,29 +48,26 @@ function PaymentMethodIcon({ type }: { type: PaymentType }) {
 }
 
 interface Step7PaymentMethodsProps {
-  producerId: string;
-  creatorId: string;
   isLoading: boolean;
   onComplete: (selectedMethodIds: string[]) => void;
   onBack: () => void;
 }
 
 export function Step7PaymentMethods({
-  producerId,
-  creatorId,
   isLoading,
   onComplete,
   onBack,
 }: Step7PaymentMethodsProps) {
   const { toast } = useToast();
-  const [methods, setMethods] = useState<PaymentMethod[]>([]);
+  const [methods, setMethods] = useState<SafePaymentMethod[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isFetching, setIsFetching] = useState(true);
 
   useEffect(() => {
-    getPaymentMethodsByProducerId(producerId)
+    // La productora sale de la sesión (server action)
+    getProducerPaymentMethods()
       .then((data) => {
-        setMethods((data ?? []) as PaymentMethod[]);
+        setMethods(data ?? []);
       })
       .catch(() => {
         toast({
@@ -87,7 +76,7 @@ export function Step7PaymentMethods({
         });
       })
       .finally(() => setIsFetching(false));
-  }, [producerId, toast]);
+  }, [toast]);
 
   function toggleMethod(id: string) {
     setSelectedIds((prev) => {
@@ -101,9 +90,24 @@ export function Step7PaymentMethods({
     });
   }
 
-  function handleMethodCreated(method: PaymentMethod) {
-    setMethods((prev) => [...prev, method]);
-    setSelectedIds((prev) => new Set(prev).add(method.id));
+  function handleMethodCreated(method: SafePaymentMethod) {
+    // Vincular una cuenta de MP ya existente devuelve el mismo método: reemplazar
+    setMethods((prev) =>
+      prev.some((m) => m.id === method.id)
+        ? prev.map((m) => (m.id === method.id ? method : m))
+        : [...prev, method],
+    );
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      // Solo se permite un método DIGITAL y uno TRANSFER por evento
+      if (method.type !== "CASH") {
+        for (const m of methods) {
+          if (m.type === method.type) next.delete(m.id);
+        }
+      }
+      next.add(method.id);
+      return next;
+    });
   }
 
   return (
@@ -127,8 +131,6 @@ export function Step7PaymentMethods({
                 No tenés métodos de pago configurados.
               </p>
               <AddPaymentMethodDialog
-                producerId={producerId}
-                creatorId={creatorId}
                 onCreated={handleMethodCreated}
                 trigger={
                   <Button type="button" variant="outline" size="sm" disabled={isLoading}>
@@ -165,6 +167,7 @@ export function Step7PaymentMethods({
                         {method.alias && ` · ${method.alias}`}
                         {method.cbu && ` · CBU: ${method.cbu}`}
                       </p>
+                      <MercadoPagoAccountBadge method={method} className="mt-1" />
                     </div>
                     <div
                       className={`h-5 w-5 rounded-full border-2 shrink-0 transition-colors ${
@@ -177,8 +180,6 @@ export function Step7PaymentMethods({
                 );
               })}
               <AddPaymentMethodDialog
-                producerId={producerId}
-                creatorId={creatorId}
                 onCreated={handleMethodCreated}
                 trigger={
                   <Button type="button" variant="ghost" size="sm" disabled={isLoading}>

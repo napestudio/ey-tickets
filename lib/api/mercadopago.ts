@@ -1,64 +1,64 @@
 import { MercadoPagoConfig, Preference } from "mercadopago";
-import { updateOrder } from "./orders";
-import {
-  getDigitalPaymentMethodKeyByEvent,
-  getMercadoPagoTokenByUser,
-} from "../actions";
+import { getSiteUrl } from "./mercadopago-config";
 
-export const mpApi = {
-  order: {
-    async createPayment(
-      product: any,
-      orderData: any,
-      orderId: string,
-      userId: string,
-    ) {
-      // const mercadopagoToken = await getMercadoPagoTokenByUser(userId);
-      const paymentMethod = await getDigitalPaymentMethodKeyByEvent(
-        product.eventId,
-      );
+/** Ventana de pago de una orden (la misma que muestra OrderTimeOut). */
+export const ORDER_PAYMENT_WINDOW_MS = 15 * 60 * 1000;
 
-      if (paymentMethod && paymentMethod[0].paymentMethod.apiKey) {
-        const mercadopagoToken = paymentMethod[0].paymentMethod.apiKey;
-
-        const mercadopago = new MercadoPagoConfig({
-          accessToken: mercadopagoToken,
-        });
-
-        await updateOrder(orderId, {
-          ...orderData,
-          paymentMethodId: paymentMethod[0].paymentMethodId,
-        });
-
-        // Strip trailing slash to avoid double-slash in constructed URLs
-        const siteUrl = (process.env.MP_SITE_URL ?? "").replace(/\/$/, "");
-
-        const preference = await new Preference(mercadopago).create({
-          body: {
-            items: [
-              {
-                id: orderId,
-                title: `${product.title} x${product.quantity}`,
-                unit_price: product.price,
-                quantity: product.quantity,
-              },
-            ],
-            metadata: {
-              orderId: orderId,
-            },
-            back_urls: {
-              success: `${siteUrl}/eventos}`,
-              failure: `${siteUrl}/orders/${orderId}`,
-              pending: `${siteUrl}/orders/${orderId}`,
-            },
-            notification_url: `${siteUrl}/api/mercadopago/pagos?u=${userId}&e=${product.eventId}`,
-          },
-        });
-
-        return preference.init_point!;
-      }
-    },
-  },
+type OrderForPreference = {
+  id: string;
+  quantity: number;
+  totalPrice: number;
+  createdAt: Date;
+  ticketTypeTitle: string;
 };
 
-export default mpApi;
+/**
+ * Crea la preferencia de Checkout Pro en la cuenta de la productora.
+ * El monto sale de `Order.totalPrice`, calculado en el servidor por
+ * `createSecureOrder` — nunca de lo que mande el cliente.
+ */
+export async function createOrderPreference(
+  order: OrderForPreference,
+  sellerAccessToken: string,
+): Promise<string> {
+  const siteUrl = getSiteUrl();
+  if (!siteUrl) throw new Error("MP_SITE_URL no está configurado correctamente");
+
+  const mercadopago = new MercadoPagoConfig({ accessToken: sellerAccessToken });
+  const orderUrl = `${siteUrl}/orders/${order.id}`;
+  const expiresAt = new Date(
+    new Date(order.createdAt).getTime() + ORDER_PAYMENT_WINDOW_MS,
+  );
+
+  const preference = await new Preference(mercadopago).create({
+    body: {
+      items: [
+        {
+          id: order.id,
+          title: `${order.ticketTypeTitle} x${order.quantity}`,
+          quantity: 1,
+          unit_price: order.totalPrice,
+          currency_id: "ARS",
+        },
+      ],
+      external_reference: order.id,
+      metadata: { order_id: order.id },
+      back_urls: {
+        success: orderUrl,
+        failure: orderUrl,
+        pending: orderUrl,
+      },
+      auto_return: "approved",
+      // MP rechaza pagos después de que la orden venció (si no, el pago se
+      // aprobaba pero la orden ya estaba EXPIRED y se perdía en silencio).
+      expires: true,
+      expiration_date_to: expiresAt.toISOString(),
+      notification_url: `${siteUrl}/api/mercadopago/pagos?o=${encodeURIComponent(order.id)}`,
+    },
+  });
+
+  if (!preference.init_point) {
+    throw new Error("MercadoPago no devolvió la URL de pago");
+  }
+  return preference.init_point;
+}

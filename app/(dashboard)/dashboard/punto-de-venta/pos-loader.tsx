@@ -1,30 +1,18 @@
 import PaymentMethodsTable from "@/components/dashboard/payment-methods-table";
-import {
-  getPaymentMethodsByProducerId,
-  getPaymentMethodsByCreatorId,
-  getUsersByType,
-} from "@/lib/actions";
-import { isOrgAdmin } from "@/lib/permissions";
+import { getMyPaymentMethods, getUsersByType } from "@/lib/actions";
 import { Session } from "next-auth";
 import Box from "@/components/dashboard/box";
 
 export default async function PosLoader({
-  session,
   producerId,
 }: {
   producerId: string;
   session: Session;
 }) {
   const sellers = await getUsersByType(producerId, "SELLER");
-  const { id, isSuperAdmin, role } = session.user;
 
-  let allMethods;
-
-  if (isSuperAdmin || isOrgAdmin(role)) {
-    allMethods = await getPaymentMethodsByProducerId(producerId);
-  } else {
-    allMethods = await getPaymentMethodsByCreatorId(id);
-  }
+  // Admins ven todos los de la productora; el resto, los que crearon (lo resuelve la action)
+  const allMethods = await getMyPaymentMethods();
 
   const methods = (allMethods ?? []).filter((m) => m.type === "CASH");
 

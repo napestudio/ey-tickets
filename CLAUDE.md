@@ -16,6 +16,7 @@ pnpm dev
 
 - **NEVER** Use :any to type
 - **NEVER** Use npm
+- **NEVER** use `prisma db push` (ni `--accept-data-loss`). Todo cambio de schema va por migraciones — ver sección "Migraciones de base de datos".
 - **NEVER** create or reintroduce `middleware.ts`. Usamos `proxy.ts` en la raíz — `middleware.ts` quedó deprecado y removido a propósito. Si en una inspección/refactor parece que falta o que "debería" ser `middleware.ts`, es un falso positivo: no lo recrees ni sugieras migrar de vuelta.
 - **NEVER** persist form/wizard state to `localStorage`/`sessionStorage` keyed by a fixed string (e.g. not scoped per-user/session). El sistema es usado por muchos clientes en la misma compu/navegador (kiosco, mostrador); una key fija filtra datos de un usuario a otro cuando el primero no termina el flujo. Si hace falta recuperar borradores, escalar la solución con el usuario antes de implementarla (guardado server-side asociado al usuario, por ejemplo).
 
@@ -24,7 +25,7 @@ pnpm dev
 - `app/(dashboard)/dashboard/components/create-event-wizard/create-event-wizard.tsx` maneja todo el estado del wizard (6 pasos: Datos, Tipo, Fechas, Lugar, Imagen, Pagos) en memoria (`useState`), **sin persistencia** entre reloads/tabs. Antes usaba `sessionStorage` con una key fija (`ey_wizard_state`) — se quitó porque otro usuario logueado en el mismo navegador heredaba el borrador incompleto del anterior. Ver regla arriba.
 - Al cerrar/recargar la pestaña con datos cargados (`wizardState.step1 !== null`) se muestra el warning nativo `beforeunload` como única protección contra pérdida de datos.
 - El paso de "Pagos" (`step-7-payment-methods.tsx`, último paso, botón "Crear evento") ya no manda a `/dashboard/configuracion/metodos-de-pago` en una pestaña nueva cuando no hay métodos configurados — eso perdía el borrador del wizard al volver. En su lugar usa `AddPaymentMethodDialog` (`components/dashboard/add-payment-method-dialog.tsx`) embebido como modal: crea el método y lo selecciona automáticamente sin salir del wizard, tanto si no hay ninguno configurado como para agregar uno adicional.
-- `AddPaymentMethodDialog` recibe `producerId`/`creatorId` explícitos (no una `Session` completa) más `trigger` y `onCreated` opcionales, justamente para poder reutilizarlo embebido en el wizard además de en `/dashboard/configuracion/metodos-de-pago`.
+- `AddPaymentMethodDialog` recibe solo `trigger` y `onCreated` opcionales (la productora y el creador salen de la sesión en la server action, nunca de props/cliente), para poder reutilizarlo embebido en el wizard además de en `/dashboard/configuracion/metodos-de-pago`. La vinculación de MercadoPago desde ahí abre un **popup** (ver sección "MercadoPago" abajo) justamente para no navegar fuera del wizard.
 - Ya **no existe** un paso de "tipos de entrada" dentro del wizard (se quitó `step-7-ticket-type.tsx`). Al crear el evento aparece un dialog (¡Evento creado!) con dos acciones: "Crear tipo de entrada" (navega a `/dashboard/evento/[id]/ticket-types/new`) o "Ir al evento" — es una sugerencia opcional, no un paso forzado.
 
 ## Wizard de edición de evento
@@ -128,6 +129,34 @@ Convención para un hook SWR nuevo (`hooks/use-<recurso>.ts`):
 - Exportar la key de cache (`export const X_KEY = "..."`) y un helper `refresh<Recurso>()` que envuelva `mutate(X_KEY)` de `swr`, para que los sitios de mutación no necesiten importar `swr` directamente.
 - Configurar `refreshInterval` + `revalidateOnFocus`/`revalidateOnReconnect` cuando el dato puede cambiar desde fuera de la sesión del cliente (webhooks, rutas de superadmin) — esto es una red de seguridad ante sitios de mutación que se olviden de llamar al `refresh`, no un reemplazo de esa llamada (la llamada explícita sigue siendo la que da feedback instantáneo).
 - El cache de SWR vive en memoria del tab del browser, no se persiste a disco — no es el mismo riesgo que la regla de arriba sobre no usar `localStorage`/`sessionStorage` con key fija (esa regla es sobre persistir borradores de usuario entre sesiones/reloads en una compu compartida; esto es cache de datos del servidor que se descarta al cerrar la pestaña).
+
+## Migraciones de base de datos (Prisma Migrate)
+
+Desde 2026-12-29 el schema se maneja **solo con migraciones** (`prisma/migrations/`). Antes se usaba `db push` y la carpeta de migraciones había quedado desfasada; se reemplazó por una línea base (`20261229000000_baseline`) generada desde el schema de ese momento.
+
+- **Cambio de schema (local):** editar `prisma/schema.prisma` → `pnpm db:migrate --name <descripcion_en_snake_case>` (= `prisma migrate dev`, crea la shadow DB sola en el Postgres local). Commitear la carpeta de la migración junto con el cambio de schema.
+- **Aplicar en otro entorno (producción/preview):** `pnpm db:deploy` (= `prisma migrate deploy`) con el `DATABASE_URL` de ese entorno. No corre automáticamente en el build de Vercel.
+- **Estado:** `pnpm db:status`.
+- No editar una migración ya aplicada en alguna base (Prisma guarda su checksum). Si hay que corregir algo, crear una migración nueva.
+- La línea base tiene un ajuste manual al final (`ticket_orders.code` → `DROP NOT NULL`): Prisma genera `Int? @default(autoincrement())` como `SERIAL NOT NULL`, y sin ese ajuste reaplicar las migraciones desde cero no coincide con las bases reales.
+- **Pasar una base existente (creada con `db push`) a migraciones**, una sola vez por base, con el `DATABASE_URL` de esa base:
+  1. Verificar que la base coincide con la línea base: `pnpm prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma` debe mostrar **solo** lo que agregan las migraciones posteriores a la línea base (ej. la tabla `mercadopago_accounts`). Si aparece cualquier otra diferencia, parar y revisar antes de seguir.
+  2. Si existe el registro de la migración vieja: `echo "DELETE FROM \"_prisma_migrations\" WHERE migration_name = '20260513210851_init_producer_architecture';" | pnpm prisma db execute --stdin`
+  3. `pnpm prisma migrate resolve --applied 20261229000000_baseline` (marca la línea base como aplicada sin ejecutarla).
+  4. `pnpm db:deploy` (aplica las migraciones posteriores).
+
+## MercadoPago (vinculación OAuth de cuentas de productoras)
+
+Cada productora cobra las entradas en **su propia** cuenta de MercadoPago (Checkout Pro). EYTickets **no retiene comisión** (no se usa `marketplace_fee`): la app OAuth de EYTickets existe solo para que vincular la cuenta sea un clic en vez de pegar un Access Token. La compra de stock (`TicketPackage`) es otra cosa: cobra en la cuenta propia de EYTickets con `MP_EYTICKETS_ACCESS_TOKEN`.
+
+- **Feature flag por env vars** (`lib/api/mercadopago-config.ts`, único punto de decisión): con `MP_OAUTH_CLIENT_ID` + `MP_OAUTH_CLIENT_SECRET` + `MP_TOKEN_ENCRYPTION_KEY` (32 bytes base64) + `MP_SITE_URL` cargadas → botón "Vincular con MercadoPago". Si falta alguna → fallback al Access Token manual (`PaymentMethod.apiKey`, legacy). Con OAuth activo los tokens manuales **dejan de usarse para cobrar** (re-vinculación forzada, decisión de negocio); el webhook igual los acepta para no perder pagos en vuelo. Opcionales: `MP_OAUTH_TEST_MODE=true` (usuarios de prueba), `MP_WEBHOOK_SECRET` (valida `x-signature`), `CRON_SECRET` (cron de renovación). Redirect URI a registrar en la app de MP: `${MP_SITE_URL}/api/mercadopago/oauth/callback`.
+- **Tokens**: modelo `MercadoPagoAccount` (1:1 con un `PaymentMethod` DIGITAL), cifrados con AES-256-GCM (`lib/crypto/secret-box.ts`). **Solo** `lib/api/mercadopago-accounts.ts` lee/escribe tokens (`getSellerAccessToken`, refresh con `SELECT … FOR UPDATE` porque MP invalida el refresh token al primer uso). **NUNCA** seleccionar `apiKey` ni campos `*Enc` en queries que vuelvan al cliente: al cliente solo llega `SafePaymentMethod` (`types/payment-method.ts`, se arma con `toSafePaymentMethod` en `lib/api/payment-methods.ts`).
+- **Flujo en popup, no redirect**: `ConnectMercadoPagoButton`/`useMercadoPagoLink` (`components/dashboard/connect-mercadopago-button.tsx`) abre `/api/mercadopago/oauth/start` en un popup → MP → `/api/mercadopago/oauth/callback` → `/vincular-mercadopago` (página fuera del dashboard) que avisa por `BroadcastChannel` (`lib/mercadopago-link-channel.ts`, con `flowId` por popup) y se cierra. Es popup porque el diálogo está embebido en el wizard de creación (estado solo en memoria). El `state` viaja en una cookie httpOnly cifrada y el callback exige que el usuario de la sesión sea el mismo que inició el flujo (computadoras compartidas).
+- **Reconectar** conserva el método y sus eventos asignados, pero se rechaza si la cuenta de MP es distinta (evita desviar la plata de un evento en venta). Si MP responde 401 (app revocada), la cuenta queda `NEEDS_RECONNECT` y MP deja de mostrarse en el checkout (`checkoutEventPaymentsWhere()` en las queries públicas).
+- **Renovación**: los tokens vencen a los 180 días. Cron diario `/api/cron/mercadopago-refresh` (`vercel.json`) renueva los que vencen en < 30 días; `getSellerAccessToken` refresca "lazy" como red de seguridad.
+- **Checkout**: `createMercadoPagoOrder(orderId, buyerData)` (`lib/mercadopago.ts`) toma el monto de `Order.totalPrice` (calculado por `createSecureOrder`), **nunca** del cliente. El webhook (`app/api/mercadopago/pagos/route.ts`, `?o=<orderId>`) re-consulta el pago y valida orden (`external_reference`), cuenta (`collector_id`), monto y moneda antes de emitir.
+- **Emitir entradas sin cobrar**: `markOrderAsPaid`/`issueTickets` viven en `lib/api/order-payment.ts` y **no** se exportan desde `lib/actions.ts` — todo lo exportado desde un archivo `"use server"` es un endpoint público. No volver a exportar ahí funciones que marquen órdenes pagadas o creen entradas sin validar sesión/pago.
+- Al activar OAuth en producción: actualizar el paso "Métodos de pago" de `/docs/eventos/crear` (ver skill `docs-site`).
 
 ## Documentación de usuario (`/docs`)
 
