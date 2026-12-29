@@ -226,7 +226,10 @@ export async function getEventIdByToken(token: string) {
   }
 }
 
-export async function getStats({
+// Internal helper, deliberately NOT exported: an exported function in this
+// "use server" file is a server action anyone can call, and this one has no
+// auth (it exposed sold count and revenue of any event or ticket type).
+async function getStats({
   ticketTypeId,
   eventId,
 }: {
@@ -239,6 +242,22 @@ export async function getStats({
   } catch (error) {
     throw new Error("Error trayendo estadisticas");
   }
+}
+
+/** Sold count of a ticket type, for dashboard users of its producer. */
+export async function getTicketTypeSoldCountAction(ticketTypeId: string) {
+  const session = await getSession();
+  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!can(session.user, "events:view")) throw new Error("No autorizado.");
+  const ticketType = await prisma.ticketType.findUnique({
+    where: { id: ticketTypeId },
+    select: { event: { select: { producerId: true } } },
+  });
+  if (!ticketType) throw new Error("Tipo de entrada no encontrado");
+  assertEventBelongsToProducer(ticketType.event.producerId, session.user);
+
+  const stats = await Eventos.getStats({ ticketTypeId });
+  return stats.totalSold;
 }
 
 export async function getOrdersByEvent(eventId: string) {

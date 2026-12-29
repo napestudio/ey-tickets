@@ -1,9 +1,12 @@
 "use client";
 
-import useSWR from "swr";
+import useSWR, { mutate } from "swr";
 import { getValidatorStats } from "@/lib/actions";
 
-type ValidatorStatsKey = readonly ["validator-stats", string, string];
+export const validatorStatsKey = (eventId: string, sessionId: string) =>
+  ["validator-stats", eventId, sessionId] as const;
+
+type ValidatorStatsKey = ReturnType<typeof validatorStatsKey>;
 
 /**
  * Door stats for a validator session ("Vendidas / Ingresaron / Pendientes").
@@ -17,12 +20,8 @@ type ValidatorStatsKey = readonly ["validator-stats", string, string];
  * getValidatorStats checks it server-side against the eventId.
  */
 export function useValidatorStats(eventId: string, sessionId: string | undefined) {
-  const key: ValidatorStatsKey | null = sessionId
-    ? ["validator-stats", eventId, sessionId]
-    : null;
-
-  const { data, mutate } = useSWR(
-    key,
+  const { data, mutate: mutateStats } = useSWR(
+    sessionId ? validatorStatsKey(eventId, sessionId) : null,
     ([, keyEventId, keySessionId]: ValidatorStatsKey) =>
       getValidatorStats(keyEventId, keySessionId),
     {
@@ -32,5 +31,9 @@ export function useValidatorStats(eventId: string, sessionId: string | undefined
     },
   );
 
-  return { stats: data ?? null, mutate };
+  return { stats: data ?? null, mutate: mutateStats };
+}
+
+export function refreshValidatorStats(eventId: string, sessionId: string) {
+  return mutate(validatorStatsKey(eventId, sessionId));
 }

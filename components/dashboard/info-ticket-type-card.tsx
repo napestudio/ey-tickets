@@ -21,9 +21,10 @@ import {
 import { TicketType } from "@/types/tickets";
 import Link from "next/link";
 
-import { useCallback, useEffect, useState } from "react";
-import { getStats, updateTicketType } from "@/lib/actions";
+import { useState } from "react";
+import { updateTicketType } from "@/lib/actions";
 import { refreshProducerStockSummary } from "@/hooks/use-producer-stock-summary";
+import { useTicketTypeSoldCount } from "@/hooks/use-ticket-type-sold-count";
 import UpdateTicketTypeStatus from "./uptdate-status-ticketType-alert";
 import { toast } from "../ui/use-toast";
 import { cn, formatPrice } from "@/lib/utils";
@@ -34,23 +35,10 @@ export default function InfoTicketTypeCard({ ticket }: { ticket: TicketType }) {
   //   const soldPercentage = Math.round((ticket.sold / ticket.total) * 100)
   const [isAlertDialogOpen, setIsAlertDialogOpen] = useState<boolean>(false);
   const [status, setStatus] = useState<TicketTypeStatus>("DELETED");
-  const [stats, setStats] = useState<any>();
-  const ticketTypeId = ticket.id;
-
-  const fetchData = useCallback(async () => {
-    const res = await getStats({ ticketTypeId: ticketTypeId });
-    const soldPercentage = Math.round((res.totalSold / ticket.quantity) * 100);
-    const data = {
-      quantity: ticket.quantity,
-      soldPercentage: soldPercentage,
-      ...res,
-    };
-    setStats(data);
-  }, [ticketTypeId, ticket.quantity]);
-
-  useEffect(() => {
-    fetchData().catch(console.error);
-  }, [fetchData]);
+  const { soldCount } = useTicketTypeSoldCount(ticket.id);
+  const totalSold = soldCount ?? 0;
+  const soldPercentage =
+    ticket.quantity > 0 ? Math.round((totalSold / ticket.quantity) * 100) : 0;
 
   const handleCancelTicketType = () => {
     setStatus("INACTIVE" as TicketTypeStatus);
@@ -165,14 +153,14 @@ export default function InfoTicketTypeCard({ ticket }: { ticket: TicketType }) {
                 <span>Vendidas</span>
 
                 <span>
-                  {stats?.totalSold | 0} / {ticket.quantity}
+                  {totalSold} / {ticket.quantity}
                 </span>
               </div>
 
-              <Progress value={stats?.soldPercentage | 0} className="h-2" />
+              <Progress value={soldPercentage} className="h-2" />
 
               <p className="text-xs text-muted-foreground">
-                {stats?.soldPercentage | 0}% vendido
+                {soldPercentage}% vendido
               </p>
             </>
           </div>
