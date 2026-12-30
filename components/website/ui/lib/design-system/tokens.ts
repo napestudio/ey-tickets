@@ -72,8 +72,6 @@ export const buttonSizeTokens = {
 // ─────────────────────────────────────────────────────────────────────────────
 // Form
 // ─────────────────────────────────────────────────────────────────────────────
-
-export const borderStateTokens = {
-  default: "border-input",
-  error:   "border-red-500",
-} as const;
+// Input/TextArea have no border token: the error border comes from
+// `aria-invalid` (aria-invalid:border-red-500), which shadcn's FormControl sets
+// on validation errors.

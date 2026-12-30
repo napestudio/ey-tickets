@@ -87,21 +87,26 @@ export const authOptions: NextAuthOptions = {
     },
   },
 
-  events: {
-    async linkAccount({ user }) {
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { emailVerified: new Date() },
-      });
-      // UserConfiguration solo si no existe ya
-      const existing = await prisma.userConfiguration.findUnique({
-        where: { userId: user.id },
-      });
-      if (!existing) {
-        await prisma.userConfiguration.create({
-          data: { userId: user.id },
-        });
+  logger: {
+    error(code, metadata) {
+      // Expected: when a user was deleted the jwt callback returns null, so
+      // next-auth cannot re-encode the token ("JWT Claims Set MUST be an
+      // object"), clears the session cookie — the logout we want — and logs
+      // it as JWT_SESSION_ERROR. Silence only that case.
+      if (
+        code === "JWT_SESSION_ERROR" &&
+        metadata instanceof Error &&
+        metadata.message.includes("JWT Claims Set")
+      ) {
+        return;
       }
+      console.error(
+        `[next-auth][error][${code}]`,
+        `\nhttps://next-auth.js.org/errors#${code.toLowerCase()}`,
+        metadata instanceof Error
+          ? { name: metadata.name, message: metadata.message, stack: metadata.stack }
+          : metadata,
+      );
     },
   },
   secret: process.env.NEXTAUTH_SECRET,
@@ -109,11 +114,8 @@ export const authOptions: NextAuthOptions = {
 
 /**
  * NOTA:
- * El usuario se crea manualmente en el callback `signIn` para:
- * - Asociarlo a una Productora vía ProducerMember (desde Invitation.producerId)
- * - Asignarle un OrganizationRole (desde Invitation.role)
- * - Crear su Account (OAuth) y UserConfiguration
- *
+ * Los usuarios se crean con registerUser (flujo de invitación), que los asocia
+ * a la productora (ProducerMember) con el rol de la invitación.
  * SUPERADMINs (isSuperAdmin: true) no tienen ProducerMember.
- * El JWT incluye: id, isSuperAdmin, producerId, role, emailVerified.
+ * El JWT incluye: id, producerId, producerStatus, role, emailVerified.
  */

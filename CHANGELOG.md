@@ -27,11 +27,17 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Ajustar stock y configurar el mapa de un evento ya no recargan la página dos veces.
 - La tabla de entradas vendidas y canceladas trae los datos del evento y de los tipos de entrada una sola vez por página, en vez de repetirlos en cada fila (2 consultas menos por página, mismo resultado).
 - Descuentos, invitados, métodos de pago, editar evento, alta y edición de tipo de entrada y mapa de asientos ya no cargan el evento completo con todas sus relaciones: cada una trae solo lo que muestra (5 a 6 consultas menos por página). En el diálogo de invitados, los tipos de entrada aparecen en el orden configurado (como en Entradas).
+- La pantalla de imágenes del evento muestra la imagen optimizada (redimensionada) en vez del archivo original.
 - Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido
 - En producción, los avisos de error del panel y de la compra muestran el motivo real (productora suspendida, sin permiso, límite alcanzado, stock insuficiente, asiento no disponible, invitación ya completada, etc.). Antes, en el sitio publicado, aparecía un texto genérico en inglés porque Next oculta el mensaje de los errores del servidor. Los errores internos siguen sin mostrarse y ahora quedan registrados en el log del servidor.
-- Venta en boletería: ya no queda un error "sin manejar" en la consola después del aviso de error.
+- Venta en boletería: ya no queda un error "sin manejar" en la consola después del aviso de error, y el total se recalcula también cuando cambia solo el descuento aplicado.
+- Tabla de entradas vendidas: si se cambiaba el tamaño de página o el filtro de invitaciones mientras se escribía una búsqueda, la búsqueda podía pisar el resultado con los valores anteriores.
+- App de validadores: el escáner usa siempre la versión actual de la actualización de estadísticas, sin reiniciar la cámara.
+- La página "Versión" responde 404 real fuera de desarrollo (devolvía 200 con la pantalla de "no encontrado").
+- Ya no se registra un error en el log del servidor cada vez que se cierra la sesión de un usuario eliminado (el cierre de sesión funcionaba; el log era ruido).
+- Campos de texto del sitio: el estado de error (`aria-invalid`) pinta el borde de rojo, como indicaba la documentación.
 - Cancelar una entrada libera su lugar en el stock del tipo de entrada (y lo reabre si estaba agotado) y libera el asiento si tenía.
 - Reportes para superadmin: ahora lista y muestra los eventos de todas las productoras.
 - Perfil: el rol Manager se muestra con su nombre.
@@ -39,6 +45,8 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Pausar/activar/eliminar un tipo de entrada desde la pantalla de Entradas ahora refresca la tarjeta (revalidaba `/dashboard/evento/undefined`) y el aviso de éxito solo aparece si la acción salió bien.
 
 ### Eliminado
+- Tablas `Account` y `Session` de la base: eran del login con Google y del adaptador de NextAuth, que ya no existen (login solo con email y contraseña, sesiones JWT). También se quitó del seed un token de Google de ejemplo (vencido).
+- Código sin uso: la pestaña vieja de validadores con su sección de sesiones (y la acción que las listaba), y las pestañas viejas de detalles e imagen del evento.
 - **Cobro con Access Token de MercadoPago pegado a mano.** MercadoPago se cobra únicamente con la cuenta vinculada por OAuth. Se borran los métodos de MercadoPago existentes que no estaban vinculados (en producción, todos) y las productoras afectadas ven un aviso para volver a vincular su cuenta. Transferencia y efectivo no cambian.
 
 ### Seguridad
@@ -55,12 +63,14 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Los tokens de MercadoPago ya no llegan al navegador; auth en las server actions de pago; el monto del checkout se calcula en el servidor (PR #157).
 
 ### Pasos de deploy
-0. Las migraciones nuevas de esta versión se aplican con el `pnpm db:deploy` del paso 5 (incluye `20261230000100_producer_limits_zero_means_unlimited`: pasa los límites por defecto a 0 = sin límite, para que nadie quede bloqueado).
+Variables de entorno que ya no se usan y se pueden borrar de Vercel: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+
+0. Las migraciones nuevas de esta versión se aplican con el `pnpm db:deploy` del paso 5. Incluye `20261230000100_producer_limits_zero_means_unlimited` (pasa los límites por defecto a 0 = sin límite, para que nadie quede bloqueado) y `20261230000200_drop_unused_auth_adapter_tables` (borra las tablas `Account` y `Session`; si tuvieran filas, son de un login que ya no existe).
 1. Pasar la base de producción a migraciones (una sola vez): seguir la sección "Migraciones de base de datos" de `CLAUDE.md` (verificar diff → `migrate resolve --applied 20261229000000_baseline`). **No** correr todavía `pnpm db:deploy`.
 2. Crear los índices sin bloquear escrituras, en horario de poco tráfico: `psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -f prisma/manual/20261229175406_add_dashboard_hot_path_indexes.concurrently.sql` (`DIRECT_URL` = host de Neon **sin** `-pooler`; nunca con `--single-transaction`). La última consulta del script debe devolver 0 filas (si no, ver skill `prisma-migrations`).
 3. **Antes de migrar, que no haya pagos de MercadoPago en curso** con los métodos viejos: después de la migración el webhook ya no puede verificarlos (no queda token) y esas órdenes no emitirían entradas. Chequear que esto dé 0 (o esperar a que venzan): `SELECT count(*) FROM orders o JOIN payment_methods pm ON pm.id = o."paymentMethodId" WHERE pm.type = 'DIGITAL' AND o.status = 'PENDING' AND o."createdAt" > now() - interval '2 hours';`
 4. Cargar en Vercel las variables de la vinculación (**obligatorias**: sin ellas MercadoPago no está disponible): `MP_OAUTH_CLIENT_ID`, `MP_OAUTH_CLIENT_SECRET`, `MP_TOKEN_ENCRYPTION_KEY`, `MP_SITE_URL`, y opcionalmente `MP_WEBHOOK_SECRET`, `CRON_SECRET`. Registrar el redirect URI `${MP_SITE_URL}/api/mercadopago/oauth/callback` en la app de MercadoPago.
-5. `pnpm db:deploy`: aplica `20261229000100_add_mercadopago_accounts`, `20261229175406_add_dashboard_hot_path_indexes` (no hace nada, los índices ya existen) y `20261230000000_remove_manual_mercadopago_tokens` (borra los métodos de MercadoPago no vinculados y la columna `apiKey`, y marca a esas productoras para el aviso). Deployar el código en el mismo momento.
+5. `pnpm db:deploy`: aplica `20261229000100_add_mercadopago_accounts`, `20261229175406_add_dashboard_hot_path_indexes` (no hace nada, los índices ya existen) `20261230000000_remove_manual_mercadopago_tokens` (borra los métodos de MercadoPago no vinculados y la columna `apiKey`, y marca a esas productoras para el aviso), `20261230000100_producer_limits_zero_means_unlimited` y `20261230000200_drop_unused_auth_adapter_tables`. Deployar el código en el mismo momento.
 
 ## [0.1.0] - 2026-12-29
 

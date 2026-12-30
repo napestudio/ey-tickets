@@ -129,18 +129,3 @@ export async function expireSessionsOfToken(validatorTokenId: string): Promise<v
   });
   for (const { id } of sessions) invalidateCachedSession(id);
 }
-
-export async function getSessionsByEvent(eventId: string) {
-  return await prisma.validatorSession.findMany({
-    where: { eventId },
-    orderBy: { createdAt: "desc" },
-    include: {
-      validatorToken: {
-        select: { id: true, token: true, notes: true },
-      },
-      _count: {
-        select: { validationEvents: true },
-      },
-    },
-  });
-}

@@ -2,7 +2,7 @@
 import Logo from "@/components/ui/Logo";
 import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
-import { revokeValidatorSession } from "@/lib/actions";
+import { endValidatorSession } from "@/lib/actions";
 import { useState } from "react";
 import { useValidatorSession } from "./use-validator-session";
 
@@ -15,7 +15,7 @@ export default function ValidatorsNavbar({ eventId }: { eventId: string }) {
     setIsLoading(true);
     try {
       if (sessionId) {
-        await revokeValidatorSession(sessionId);
+        await endValidatorSession(sessionId);
         clearSession();
       }
     } finally {

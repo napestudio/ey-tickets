@@ -26,7 +26,7 @@ description: Map of the producer-dashboard event screens — home, events list (
   - (*) = `publicOnly`.
 - `evento/[id]/loading.tsx` aplica a todas las subrutas del evento.
 
-**Código muerto que no hay que editar por error:** `components/dashboard/event-details/index.tsx` (el viejo `EventDetails` con tabs) no lo importa nadie. Con él quedaron muertos `details-tab.tsx`, `edit-event-form.tsx`, `event-image-section.tsx`, `validators-tab.tsx` y `dashboard/components/validator-sessions-section/`.
+**Código muerto ya borrado:** el viejo `EventDetails` con tabs (`components/dashboard/event-details/index.tsx`) y sus tabs `details-tab.tsx`, `edit-event-form.tsx`, `event-image-section.tsx` y `validators-tab.tsx`. Si algo de eso aparece en un diff viejo, no restaurarlo.
 - Categoría, edad mínima, restricciones, texto legal, sitio web y estado se editan ahora en **`evento/[id]/detalles`** (`dashboard/components/event-details-form/`, `events:edit`, tile "Detalles y estado" del hub). Estados editables: DRAFT, ACTIVE y CONCLUDED; cancelar y borrar tienen sus propios botones.
 - Los archivos de `event-details/` que **sí** se usan se importan uno por uno desde su ruta: `acciones-tab`, `event-images-manager`, `invitados-tab`, `payment-methods-tab`, `sold-tickets-tab`, `tickets-tab`, `transfer-orders-tab`.
 
@@ -39,7 +39,7 @@ description: Map of the producer-dashboard event screens — home, events list (
 
 ## Imágenes (`evento/[id]/imagenes`)
 
-- Componente: `components/dashboard/event-details/event-images-manager.tsx`, que maneja la imagen principal y la miniatura. **No** es `event-image-section.tsx`, que está muerto.
+- Componente: `components/dashboard/event-details/event-images-manager.tsx`, que maneja la imagen principal y la miniatura. Usa `next/image` (`fill` + `sizes`), igual que las tarjetas de evento: las imágenes son de Cloudinary, que está en `images.remotePatterns`.
 - Sube con `lib/image-actions.ts` (`uploadImage(formData, folder)` / `deleteImage`, Cloudinary) y después llama a `updateEvent`.
 - Campos: `image`/`imagePublicId`, `thumbnailImage`/`thumbnailImagePublicId`, `featuredImage`/`featuredImagePublicId`.
 

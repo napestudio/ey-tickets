@@ -23,6 +23,13 @@ export default function QrScannerComponent({
   const [scanResult, setScanResult] = useState<ScanResult>(null);
   const [isOffline, setIsOffline] = useState<boolean>(false);
 
+  // Latest updateData without listing it as a dependency of the scanner
+  // effect: a new function from the parent must not restart the camera.
+  const updateDataRef = useRef(updateData);
+  useEffect(() => {
+    updateDataRef.current = updateData;
+  }, [updateData]);
+
   useEffect(() => {
     if (isOpen) {
       document.body.classList.add("no-scroll");
@@ -45,7 +52,7 @@ export default function QrScannerComponent({
               const r = await validateTicketById(ticketId, eventId, sessionId);
 
               if (r.success) {
-                updateData();
+                updateDataRef.current();
                 toast({ title: "Ticket validado" });
                 setScanResult("VALIDATED");
               } else if (r.alreadyValidated) {

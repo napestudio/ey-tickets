@@ -47,8 +47,8 @@ Mapa ruta → componentes vivos → actions → `lib/api` → modelos, reglas y 
 
 - `app/(dashboard)/dashboard/components/edit-event-wizard/edit-event-wizard.tsx` (usado en `/dashboard/evento/[id]/editar`) tiene **solo 3 pasos**: Datos, Fechas y Lugar. Guarda cada paso independiente contra el servidor (`updateEvent`) al tocar "Guardar cambios", no hay estado global que persistir.
 - **A propósito** no incluye pasos de Tipo de evento (público/privado), Imagen, Estado ni Métodos de pago:
-  - Categoría, edad mínima, restricciones, texto legal, sitio web y estado del evento se editan en `/dashboard/evento/[id]/detalles` ("Detalles y estado" en el hub). La vieja pestaña "Detalles" (`edit-event-form.tsx`/`details-tab.tsx`) es código muerto. Ver skill `dashboard-events`.
-  - La imagen se edita en `/dashboard/evento/[id]/imagenes` (`components/dashboard/event-details/event-images-manager.tsx`; `event-image-section.tsx` es código muerto).
+  - Categoría, edad mínima, restricciones, texto legal, sitio web y estado del evento se editan en `/dashboard/evento/[id]/detalles` ("Detalles y estado" en el hub). La vieja pestaña "Detalles" (`edit-event-form.tsx`/`details-tab.tsx`) se borró. Ver skill `dashboard-events`.
+  - La imagen se edita en `/dashboard/evento/[id]/imagenes` (`components/dashboard/event-details/event-images-manager.tsx`, con `next/image`).
   - Los métodos de pago asignados se gestionan en la ruta `/dashboard/evento/[id]/metodos-de-pago` (`components/dashboard/event-details/payment-methods-tab.tsx` + `assign-payment-method-dialog.tsx`) — deliberadamente no se agregó ahí un modal de creación inline; queda fuera del wizard de edición.
   - El tipo de evento (público/privado) **no tiene UI de edición post-creación**: se saca a propósito porque cambiarlo genera conflictos con los tipos de entrada ya existentes, sobre todo si el evento ya tiene entradas emitidas.
 

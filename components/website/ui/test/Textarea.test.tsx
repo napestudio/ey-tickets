@@ -5,8 +5,8 @@ import { Textarea } from "@/components/website/ui/TextArea";
 
 /**
  * Convención de tokens:
- * Los bloques "size" y "border" mapean 1:1 con los tokens en tokens.ts.
- * Al agregar un valor nuevo a textSizeTokens o borderStateTokens,
+ * El bloque "size" mapea 1:1 con textSizeTokens en tokens.ts.
+ * Al agregar un valor nuevo a textSizeTokens,
  * agregar la fila correspondiente al it.each del bloque correcto en el mismo commit.
  *
  * Ejemplo — agregar border="warning":
@@ -94,6 +94,11 @@ describe("Textarea", () => {
   it("acepta aria-invalid en estado de error", () => {
     render(<Textarea aria-invalid="true" />);
     expect(screen.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("el estado de error (aria-invalid) pinta el borde de rojo", () => {
+    render(<Textarea />);
+    expect(screen.getByRole("textbox")).toHaveClass("aria-invalid:border-red-500");
   });
 
   it("acepta rows para controlar la altura inicial", () => {

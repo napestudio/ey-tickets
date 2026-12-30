@@ -1493,16 +1493,13 @@ export async function createValidatorToken(data: {
   }
 }
 
-export async function getValidatorSessionsByEvent(eventId: string) {
-  await requireEventValidatorsManager(eventId);
-  try {
-    return await ValidatorToken.getSessionsByEvent(eventId);
-  } catch (error) {
-    rethrowUnlessUserError(error, "Error obteniendo sesiones de validadores");
-  }
-}
-
-export async function revokeValidatorSession(sessionId: string) {
+/**
+ * Logout of the validator app: the door staff ends ITS OWN session. Public on
+ * purpose (validators have no user account); knowing the session id is what
+ * proves being that session. Producers close sessions by deactivating the
+ * token (updateValidatorToken → expireSessionsOfToken).
+ */
+export async function endValidatorSession(sessionId: string) {
   try {
     await ValidatorToken.expireSession(sessionId);
   } catch (error) {

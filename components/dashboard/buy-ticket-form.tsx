@@ -96,7 +96,10 @@ export default function BuyTicketForm({
   const [orderDiscountAmount, setOrderDiscountAmount] = useState(0);
   const [orderServiceChargeAmount, setOrderServiceChargeAmount] = useState(0);
 
-  const calculateTotal = (ticketPrice: number, quantity: number) => {
+  // useCallback so the effect below re-runs when any input of the total
+  // changes (it used to depend only on addedCode, so toggling `discount`
+  // alone left a stale total).
+  const calculateTotal = useCallback((ticketPrice: number, quantity: number) => {
     const baseTotal = ticketPrice * quantity;
     setOrderSubtotal(baseTotal);
     setSubtotal(0);
@@ -124,7 +127,7 @@ export default function BuyTicketForm({
       setSubtotal(afterDiscount);
     }
     setTotal(afterDiscount + serviceChargeAmt);
-  };
+  }, [discount, discountCode, addedCode, serviceCharge]);
 
   const form = useForm<z.infer<typeof FormSchema>>({
     resolver: zodResolver(FormSchema),
@@ -225,7 +228,7 @@ export default function BuyTicketForm({
     if (selectedTicket && quantity > 0) {
       calculateTotal(selectedTicket.price, quantity);
     }
-  }, [addedCode, form, tickets]);
+  }, [calculateTotal, form, tickets]);
 
   return (
     <div className="mb-10">

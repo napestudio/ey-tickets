@@ -1,6 +1,6 @@
 ---
 name: dashboard-validators
-description: How ticket validation (check-in at the door) works — validator tokens managed in the producer dashboard (evento/[id]/validadores), the separate validator app at /validar/[eventId] used by door staff without user accounts, validator sessions (api/validator-sessions, 12h expiry, 60s in-memory cache), atomic ticket validation and ValidationEvent audit rows, plus known gaps (isActive not enforced, maxValidatorsPerEvent unused, dead session UI). Use when touching validators, QR scanning, ticket validation/invalidation or validation stats.
+description: How ticket validation (check-in at the door) works — validator tokens managed in the producer dashboard (evento/[id]/validadores), the separate validator app at /validar/[eventId] used by door staff without user accounts, validator sessions (api/validator-sessions, 12h expiry, 60s in-memory cache), atomic ticket validation and ValidationEvent audit rows, plus the remaining gaps (no dashboard UI to list/close individual sessions, no rate limit on the login by design). Use when touching validators, QR scanning, ticket validation/invalidation or validation stats.
 ---
 
 # Validadores y check-in
@@ -18,12 +18,14 @@ Los validadores **no son usuarios**. La productora crea un **token** por evento,
 - Incluye un link a `/validar/[id]`.
 - Auth: el layout del evento valida la pertenencia; las actions de tokens usan `requireEventValidatorsManager` (con `{ write: true }` para mutar).
 
-**Muerto:** la UI para listar y revocar sesiones de validador: `dashboard/components/validator-sessions-section/*`, `components/dashboard/event-details/validators-tab.tsx`, `components/dashboard/validators-table.tsx`, `dashboard/components/tokens-card`. No hay UI viva para revocar sesiones.
+**Sesiones desde el dashboard:** no hay UI para listarlas ni cerrarlas una por una. La vieja (`validator-sessions-section`, `validators-tab`, `components/dashboard/validators-table.tsx`, `tokens-card`) estaba muerta y se borró junto con la action `getValidatorSessionsByEvent`. Para cortar el acceso de un validador, **desactivar el token**: cierra todas sus sesiones (`expireSessionsOfToken`).
 
 ## App de puerta: `app/(validacion)/validar/[eventId]/*`
 
 - El validador ingresa el token y `handler.tsx` hace un POST a `app/api/validator-sessions/route.ts`.
-- La ruta valida token + eventId + `isActive` + `endDate`. Desactivar un token desde el dashboard (`updateValidatorToken`) también cierra sus sesiones abiertas (`expireSessionsOfToken`).
+- La ruta valida token + eventId + `isActive` + `endDate`. **Sin rate limit, a propósito:** son 38⁸ ≈ 4,3 billones de tokens posibles, el token tiene que ser de ese `eventId` y la respuesta es la misma ("Token inválido") si no existe o es de otro evento, así que la fuerza bruta no es viable (~10¹² requests por acierto). Revisar si alguna vez se acortan los tokens o se achica el alfabeto.
+- Logout de la app: `endValidatorSession(sessionId)`, pública a propósito (el validador cierra **su** sesión; conocer el id es la prueba).
+- Desactivar un token desde el dashboard (`updateValidatorToken`) también cierra sus sesiones abiertas (`expireSessionsOfToken`).
 - La sesión vence en `min(endDate, ahora + 12h)`.
 - El `sessionId` se guarda en `localStorage` con la key `validator_session_${eventId}`. Está scopeado por evento; es aceptable porque es un dispositivo de puerta, no un formulario de usuario.
 - **Validar y desvalidar** (solo entradas del evento de la sesión de validador): `validateTicketById` / `invalidateTicketById` (`lib/actions.ts`) → `atomicValidateTicket` (`lib/api/ticket-orders.ts`).
