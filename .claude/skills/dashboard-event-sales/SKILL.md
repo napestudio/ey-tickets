@@ -11,7 +11,7 @@ Acá "entrada" = `TicketOrder` (1 QR) y "venta/orden" = `Order`. Ver `ticket-dom
 
 | Ruta | Componentes | Datos / actions |
 |---|---|---|
-| `evento/[id]/ventas` | `components/dashboard/event-details/sold-tickets-tab.tsx` (síncrono, recibe `firstPage` por props) → `components/dashboard/sold-tickets-table.tsx` (cliente) | La página carga en paralelo `getEventHeader` y la primera página con `getSoldTicketsPaginated(id, SOLD_TICKETS_FIRST_PAGE)`. Paginación, búsqueda y filtros desde el cliente con `getSoldTicketsPaginatedAction` (**sin auth**). PDF con `lib/pdf-utils` (lazy). Cancelar: `cancel-ticket-dialog.tsx` → `cancelTicketOrderAction` |
+| `evento/[id]/ventas` | `components/dashboard/event-details/sold-tickets-tab.tsx` (síncrono, recibe `firstPage` por props) → `components/dashboard/sold-tickets-table.tsx` (cliente) | La página carga en paralelo `getEventHeader` y la primera página con `getSoldTicketsPaginated(id, SOLD_TICKETS_FIRST_PAGE)`. Paginación, búsqueda y filtros desde el cliente con `getSoldTicketsPaginatedAction` (exige acceso al evento). PDF con `lib/pdf-utils` (lazy). Cancelar: `cancel-ticket-dialog.tsx` → `cancelTicketOrderAction` |
 | `evento/[id]/canceladas` | `SoldTicketsTable` | `getEventHeader` + `getSoldTicketsPaginated(id, { onlyCanceled })` en paralelo. En eventos PRIVATE el "volver" va a invitados |
 | `evento/[id]/transferencias` | `event-details/transfer-orders-tab.tsx` (recibe `orders` por props) → `transfer-orders-table.tsx` | `getEventHeader` + `getPendingTransferOrdersAction` en paralelo. `confirmTransferOrderAction` y `cancelTransferOrderAction` tienen auth: el evento debe ser de la productora |
 | `evento/[id]/vender-entrada` (`events:sell`) | `components/dashboard/buy-ticket-form.tsx` | En paralelo: `getEventForSale` (tipos con precio como number, descuentos, cargo de servicio; **sin** las entradas emitidas), `getSoldTicketsByType` y `getCashPaymentMethodIdByEvent`. Action: `createCashOrder` (`requireEventSeller`) |
@@ -50,6 +50,6 @@ Patrón: encabezado con `getEventHeader` y datos de la tabla en el mismo `Promis
 ## Performance / gotchas
 
 - Las queries de ventas filtran `orders` por `eventId`/`ticketTypeId` + `status`, y `ticket_orders` por `eventId`/`orderId`. Esas columnas necesitan índice (ver `dashboard-data-loading`).
-- `getSoldTicketsPaginated` usa OFFSET, búsqueda `ILIKE '%…%'` en 5 columnas e incluye `order.event` por fila. Es mejorable.
+- `getSoldTicketsPaginated` trae el evento (`getEventHeader`, cacheado por request) y los tipos de entrada del evento **una vez por página** y arma la misma forma de salida que antes (`order.event`, `order.ticketType`, `ticketType`). Si agregás un campo de evento o de tipo de entrada a la tabla, sumalo a esos dos selects, no como `include` por fila. Lo que queda mejorable: OFFSET y la búsqueda `ILIKE '%…%'` en 5 columnas (pg_trgm, batch 2).
 - La tabla reemplaza todo el body por "Cargando..." al paginar.
 - **Fuera de alcance, pero conocido:** no hay chequeo de stock restante en la compra (solo `limitPerSale`). Ver el plan `hay-un-bug-a-harmonic-prism.md` (sobreventa).

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../prisma", () => ({ prisma: {} }));
+vi.mock("./eventos", () => ({ getEventHeader: vi.fn() }));
 
 import { ticketsPerUnit } from "./ticket-orders";
 

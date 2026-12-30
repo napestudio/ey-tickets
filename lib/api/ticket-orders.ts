@@ -1,5 +1,6 @@
 import { TicketOrder } from "@prisma/client";
 import { prisma } from "../prisma";
+import { getEventHeader } from "./eventos";
 
 type TicketOrderType = {
   id?: string;
@@ -420,7 +421,10 @@ export async function getSoldTicketsPaginated(
       : {}),
   };
 
-  const [rawTickets, total] = await Promise.all([
+  // Event and ticket types are the same for every row: load them once
+  // (getEventHeader is cache()d — free when the page/guard already loaded it)
+  // instead of one nested IN (...) query per relation per page.
+  const [rawRows, total, eventHeader, eventTicketTypes] = await Promise.all([
     prisma.ticketOrder.findMany({
       where,
       skip,
@@ -440,20 +444,47 @@ export async function getSoldTicketsPaginated(
         code: true,
         isInvitation: true,
         createdAt: true,
-        ticketType: { select: { title: true, dates: true } },
+        ticketTypeId: true,
         order: {
           select: {
             email: true,
             customizationToken: true,
             customizedAt: true,
-            event: { select: { title: true, venue: true, address: true } },
-            ticketType: { select: { title: true } },
+            ticketTypeId: true,
           },
         },
       },
     }),
     prisma.ticketOrder.count({ where }),
+    getEventHeader(eventId),
+    prisma.ticketType.findMany({
+      where: { eventId },
+      select: { id: true, title: true, dates: true },
+    }),
   ]);
+
+  const ticketTypesById = new Map(eventTicketTypes.map((tt) => [tt.id, tt]));
+  const event = {
+    title: eventHeader?.title ?? "",
+    venue: eventHeader?.venue ?? null,
+    address: eventHeader?.address ?? "",
+  };
+  // Same shape the nested selects used to return.
+  const rawTickets = rawRows.map(({ ticketTypeId, order, ...ticket }) => {
+    const ticketType = ticketTypeId ? ticketTypesById.get(ticketTypeId) : undefined;
+    const orderTicketType = ticketTypesById.get(order.ticketTypeId);
+    return {
+      ...ticket,
+      ticketType: ticketType ? { title: ticketType.title, dates: ticketType.dates } : null,
+      order: {
+        email: order.email,
+        customizationToken: order.customizationToken,
+        customizedAt: order.customizedAt,
+        event,
+        ticketType: { title: orderTicketType?.title ?? "" },
+      },
+    };
+  });
 
   const tickets = sessionValidationMap
     ? rawTickets.map((t) => ({
