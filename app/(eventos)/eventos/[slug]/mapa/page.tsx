@@ -1,8 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getSingleEventBySlug } from "@/lib/api/eventos";
 import { getEventVenue } from "@/lib/api/venues";
-import { getSeatsByEventVenueGrouped } from "@/lib/api/seats";
-import { releaseExpiredHolds } from "@/lib/api/seats";
+import { getPublicSeatMap, releaseExpiredHolds } from "@/lib/api/seats";
 import { SeatMapPageClient } from "./components/seat-map-page-client";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -23,7 +22,7 @@ export default async function EventSeatMapPage({ params }: Props) {
   // Clean up expired holds before rendering
   await releaseExpiredHolds();
 
-  const sectors = await getSeatsByEventVenueGrouped(eventVenue.id);
+  const map = await getPublicSeatMap(eventVenue.id);
 
   return (
     <div className="min-h-screen bg-background">
@@ -44,10 +43,7 @@ export default async function EventSeatMapPage({ params }: Props) {
           </p>
         </div>
 
-        <SeatMapPageClient
-          sectors={JSON.parse(JSON.stringify(sectors))}
-          eventSlug={slug}
-        />
+        <SeatMapPageClient map={map} eventSlug={slug} />
       </div>
     </div>
   );

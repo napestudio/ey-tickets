@@ -112,7 +112,7 @@ export default function TicketTypesTable({
                 colSpan={5}
                 className="text-center text-muted-foreground py-10"
               >
-                No hay tipos de ticket que coincidan con los filtros.
+                No hay tipos de entrada que coincidan con los filtros.
               </TableCell>
             </TableRow>
           ) : (

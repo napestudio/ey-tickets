@@ -1,6 +1,6 @@
 /**
  * Script one-shot para migrar los datos legacy de maxTicketsPerEvent
- * a registros de TicketPackage.
+ * a registros de StockPackage.
  *
  * Ejecutar UNA SOLA VEZ con:
  *   pnpm tsx prisma/seed-stock-migration.ts
@@ -22,7 +22,7 @@ async function main() {
     if (max <= 0) continue;
 
     // Verificar que no tenga ya paquetes (evitar duplicados si se corre dos veces)
-    const existing = await prisma.ticketPackage.count({
+    const existing = await prisma.stockPackage.count({
       where: { producerId: producer.id },
     });
 
@@ -33,7 +33,7 @@ async function main() {
       continue;
     }
 
-    await prisma.ticketPackage.create({
+    await prisma.stockPackage.create({
       data: {
         producerId: producer.id,
         quantity: max,

@@ -1,4 +1,5 @@
-import { getSingleEventBySlug, getSoldTicketsByType } from "@/lib/actions";
+import { getSingleEventBySlug } from "@/lib/actions";
+import { getCommittedUnitsByEvent } from "@/lib/api/ticket-availability";
 import { datesFormater, stripHtml } from "@/lib/utils";
 import TicketTypePickerV2 from "@/components/ticket-type-picker/ticket-type-picker-v2";
 import { TicketTypeForPicker } from "@/components/ticket-type-picker/ticket-type-picker-form";
@@ -62,7 +63,8 @@ const getEventData = cache(async function getEventData(slug: string) {
 
   if (!evento) return;
   const serviceCharge = evento.producer?.configuration?.serviceCharge || 0;
-  const soldTickets = await getSoldTicketsByType(evento.id);
+  // Units no longer sellable (paid, awaiting transfer or in an open checkout).
+  const soldTickets = await getCommittedUnitsByEvent(evento.id);
   const paymentMethod = evento.eventPayments;
 
   return {

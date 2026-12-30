@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateSuperadminRequest } from "@/lib/api/superadmin/auth";
-import { adjustProducerStock } from "@/lib/api/superadmin/tickets";
+import { adjustProducerStock } from "@/lib/api/superadmin/stock-packages";
 import { getProducerStockSummary } from "@/lib/api/ticket-stock";
 import { AdjustProducerStockInput } from "@/types/superadmin";
 import { prisma } from "@/lib/prisma";

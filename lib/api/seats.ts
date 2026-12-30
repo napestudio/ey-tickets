@@ -1,6 +1,13 @@
+import { UserError } from "@/lib/user-error";
 import { prisma } from "../prisma";
 import { SeatPattern, SeatOrder } from "@/types/venue";
 import { Prisma } from "@prisma/client";
+import type {
+  PublicSeat,
+  PublicSeatMap,
+  PublicSeatMapElement,
+  PublicSeatMapSector,
+} from "@/types/seat";
 import { adjustTicketTypeStock } from "./ticket-types";
 
 function generateSeatNumbers(
@@ -29,7 +36,7 @@ export async function generateSeatsForEventVenue(
 ): Promise<{ created: number }> {
   const existing = await prisma.seat.count({ where: { eventVenueId } });
   if (existing > 0) {
-    throw new Error(
+    throw new UserError(
       "Los asientos ya fueron generados. Eliminá los existentes primero."
     );
   }
@@ -112,9 +119,19 @@ export async function generateSeatsForEventVenue(
   for (const sectorId of sectorIds) {
     const ticketTypeId = sectorToTicket.get(sectorId);
     if (!ticketTypeId) continue;
-    const count = await prisma.seat.count({
-      where: { eventVenueId, venueSectorId: sectorId },
-    });
+    // Units, not seats: a ROW seat is 1 unit and a TABLE is `tableCapacity`
+    // units — the quantity its order carries (createSecureOrder). Counting one
+    // per table let a single table sell out the whole sector.
+    const [rowSeats, tables] = await Promise.all([
+      prisma.seat.count({
+        where: { eventVenueId, venueSectorId: sectorId, tableCapacity: null },
+      }),
+      prisma.seat.aggregate({
+        _sum: { tableCapacity: true },
+        where: { eventVenueId, venueSectorId: sectorId, tableCapacity: { not: null } },
+      }),
+    ]);
+    const count = rowSeats + (tables._sum.tableCapacity ?? 0);
     const current = await prisma.ticketType.findUniqueOrThrow({
       where: { id: ticketTypeId },
       select: { quantity: true },
@@ -141,79 +158,130 @@ export async function deleteSeatsByEventVenue(
     where: { eventVenueId, status: "SOLD" },
   });
   if (soldExists) {
-    throw new Error(
+    throw new UserError(
       "No se pueden eliminar asientos vendidos. Cancelá las entradas primero."
     );
   }
   await prisma.seat.deleteMany({ where: { eventVenueId } });
 }
 
-export async function getSeatsByEventVenueGrouped(eventVenueId: string) {
+/**
+ * Buyer seat map: every element of the venue (so the stage, entrances and
+ * exits show up too) with the editor geometry, plus sector prices. Seats are
+ * grouped by the element they were generated from (`rowElementId`) — not by
+ * `rowLabel`, which two rows can share — and ROW seats come in screen order.
+ * Returns plain data (no Date/Decimal) for the client renderer.
+ */
+export async function getPublicSeatMap(eventVenueId: string): Promise<PublicSeatMap> {
   const eventVenue = await prisma.eventVenue.findUniqueOrThrow({
     where: { id: eventVenueId },
-    include: {
+    select: {
       venue: {
-        include: {
-          sectors: { orderBy: { position: "asc" } },
+        select: {
+          sectors: {
+            orderBy: { position: "asc" },
+            select: { id: true, name: true, color: true },
+          },
           elements: {
-            where: { type: { in: ["ROW", "TABLE"] } },
             orderBy: { createdAt: "asc" },
+            select: {
+              id: true,
+              type: true,
+              x: true,
+              y: true,
+              width: true,
+              height: true,
+              rotation: true,
+              label: true,
+              color: true,
+              sectorId: true,
+              rowLabel: true,
+              startNumber: true,
+              seatCount: true,
+              seatPattern: true,
+              orderDirection: true,
+              seatSpacing: true,
+              tableCapacity: true,
+            },
           },
         },
       },
       mappings: {
-        include: {
+        select: {
+          venueSectorId: true,
           ticketType: { select: { id: true, title: true, price: true } },
         },
       },
-      seats: { orderBy: [{ rowLabel: "asc" }, { seatNumber: "asc" }] },
+      seats: {
+        select: {
+          id: true,
+          rowElementId: true,
+          seatCode: true,
+          seatNumber: true,
+          status: true,
+          tableCapacity: true,
+        },
+      },
     },
   });
 
-  return eventVenue.venue.sectors.map((sector) => {
-    const mapping = eventVenue.mappings.find(
-      (m) => m.venueSectorId === sector.id
-    );
-    const sectorSeats = eventVenue.seats.filter(
-      (s) => s.venueSectorId === sector.id
-    );
-    const sectorElements = eventVenue.venue.elements.filter(
-      (e) => e.sectorId === sector.id
-    );
+  const seatsByElement = new Map<string, PublicSeat[]>();
+  for (const { rowElementId, ...seat } of eventVenue.seats) {
+    const list = seatsByElement.get(rowElementId) ?? [];
+    list.push(seat);
+    seatsByElement.set(rowElementId, list);
+  }
 
-    const rowMap = new Map<string, typeof sectorSeats>();
-    for (const seat of sectorSeats) {
-      if (!rowMap.has(seat.rowLabel)) rowMap.set(seat.rowLabel, []);
-      rowMap.get(seat.rowLabel)!.push(seat);
-    }
-
+  const sectors: PublicSeatMapSector[] = eventVenue.venue.sectors.map((sector) => {
+    const mapping = eventVenue.mappings.find((m) => m.venueSectorId === sector.id);
     return {
-      sectorId: sector.id,
-      label: sector.name,
+      id: sector.id,
+      name: sector.name,
       color: sector.color,
-      elements: sectorElements.map((e) => ({
-        id: e.id,
-        type: e.type,
-        x: e.x,
-        y: e.y,
-        width: e.width,
-        height: e.height,
-        rotation: e.rotation ?? 0,
-        label: e.label,
-        rowLabel: e.rowLabel,
-        seatCount: e.seatCount,
-        seatSpacing: e.seatSpacing ?? 28,
-        tableCapacity: e.tableCapacity,
-      })),
-      ticketTypeId: mapping?.ticketTypeId ?? null,
+      ticketTypeId: mapping?.ticketType.id ?? null,
       ticketTypeTitle: mapping?.ticketType.title ?? null,
-      ticketTypePrice: mapping ? Number(mapping.ticketType.price) : null,
-      rows: Array.from(rowMap.entries()).map(([rowLabel, seats]) => ({
-        rowLabel,
-        seats,
-      })),
+      ticketTypePrice: mapping ? mapping.ticketType.price.toNumber() : null,
     };
   });
+
+  const elements: PublicSeatMapElement[] = eventVenue.venue.elements.map((e) => {
+    const seats = seatsByElement.get(e.id) ?? [];
+    if (e.type === "ROW") {
+      // Same order generateSeatsForEventVenue used (screen order, DESC reversed).
+      const order = generateSeatNumbers(
+        e.startNumber ?? 1,
+        e.seatCount ?? seats.length,
+        (e.seatPattern ?? "ALL") as SeatPattern,
+        (e.orderDirection ?? "ASC") as SeatOrder
+      );
+      const position = new Map(order.map((n, i) => [n, i]));
+      seats.sort(
+        (a, b) =>
+          (position.get(a.seatNumber) ?? Number.MAX_SAFE_INTEGER) -
+            (position.get(b.seatNumber) ?? Number.MAX_SAFE_INTEGER) ||
+          a.seatNumber - b.seatNumber
+      );
+    }
+    return {
+      id: e.id,
+      type: e.type,
+      x: e.x,
+      y: e.y,
+      width: e.width,
+      height: e.height,
+      rotation: e.rotation ?? 0,
+      label: e.label,
+      color: e.color,
+      sectorId: e.sectorId,
+      rowLabel: e.rowLabel,
+      seatCount: e.seatCount,
+      seatSpacing: e.seatSpacing ?? 28,
+      tableCapacity: e.tableCapacity,
+      seats,
+    };
+  });
+
+  return { sectors, elements };
 }
 
 export async function holdSeat(seatId: string, durationMinutes = 10) {
@@ -234,7 +302,7 @@ export async function holdSeat(seatId: string, durationMinutes = 10) {
   });
 
   if (result.count === 0) {
-    throw new Error("El asiento no está disponible.");
+    throw new UserError("El asiento no está disponible.");
   }
 
   return await prisma.seat.findUniqueOrThrow({ where: { id: seatId } });
@@ -256,7 +324,7 @@ export async function sellSeat(seatId: string, ticketOrderId: string) {
   });
 
   if (result.count === 0) {
-    throw new Error(
+    throw new UserError(
       "El asiento debe estar reservado antes de marcarlo como vendido."
     );
   }

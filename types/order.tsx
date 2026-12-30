@@ -24,5 +24,9 @@ export interface Order {
   seatId?: string | null;
   paymentMethodId?: string | null;
   confirmedAt?: Date | null;
+  // Amounts computed server-side when the order is created (what is charged).
+  subtotal?: number | null;
+  discountAmount?: number | null;
+  serviceChargeAmount?: number | null;
   totalPrice?: number | null;
 }

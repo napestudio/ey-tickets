@@ -1,4 +1,6 @@
 "use client";
+
+import { getActionErrorMessage } from "@/lib/user-error";
 import { format, formatDate } from "date-fns";
 import {
   Search,
@@ -106,7 +108,7 @@ export default function UsersTable({
       toast({
         variant: "destructive",
         title: "Error inesperado",
-        description: (error as Error).message || "No se pudo eliminar",
+        description: getActionErrorMessage(error, "No se pudo eliminar"),
       });
     }
   };

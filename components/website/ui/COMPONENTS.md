@@ -28,7 +28,6 @@ Todas las variantes de tipografía y color provienen de `tokens.ts`. Los compone
 | `weightTokens` | `normal` `bold` | Todos los de tipografía |
 | `buttonVariantTokens` | `primary` `secondary` `ghost` `outline` `link` | Button |
 | `buttonSizeTokens` | `sm` `md` `lg` | Button |
-| `borderStateTokens` | `default` `error` | Input, Textarea |
 
 > Agregar un valor nuevo a un token lo expone automáticamente en todos los componentes que lo usan. Ver [TESTING.md](./TESTING.md) para la convención de tests al agregar tokens.
 
@@ -226,11 +225,9 @@ import { Input } from "@/components/website/ui/Input";
 | Prop | Tipo | Default | Descripción |
 |---|---|---|---|
 | `size` | `"xs" \| "sm" \| "md"` | `"sm"` | Tamaño tipográfico |
-| `color` | `"white" \| "muted" \| "accent" \| "black"` | `"black"` | Color del texto |
-| `border` | `"default" \| "error"` | `"default"` | Estado del borde |
 | `className` | `string` | — | Clases adicionales |
 
-Acepta todos los atributos nativos de `<input>` (`type`, `placeholder`, `disabled`, `id`, `value`, `onChange`, etc.) excepto `color`, `size`, y `border` que están redefinidos por CVA.
+Acepta todos los atributos nativos de `<input>` (`type`, `placeholder`, `disabled`, `id`, `value`, `onChange`, etc.) excepto `size`, que está redefinido por CVA. El color se pasa por `className`.
 
 ### Uso
 
@@ -248,7 +245,7 @@ Acepta todos los atributos nativos de `<input>` (`type`, `placeholder`, `disable
 
 // Estado de error
 <div className="flex flex-col gap-1">
-  <Input border="error" aria-invalid="true" aria-describedby="email-error" />
+  <Input aria-invalid="true" aria-describedby="email-error" />
   <RichText as="p" size="xs" className="text-red-500" id="email-error">
     Este campo es requerido.
   </RichText>
@@ -257,7 +254,7 @@ Acepta todos los atributos nativos de `<input>` (`type`, `placeholder`, `disable
 
 ### Estado de error accesible
 
-Siempre acompañar `border="error"` con `aria-invalid="true"` y un mensaje de error asociado via `aria-describedby`.
+El borde rojo sale de `aria-invalid="true"` (no hay prop de borde). Dentro de un `<FormControl>` de shadcn se setea solo cuando el campo tiene error. Siempre asociar el mensaje con `aria-describedby`.
 
 ---
 
@@ -274,8 +271,6 @@ import { Textarea } from "@/components/website/ui/TextArea";
 | Prop | Tipo | Default | Descripción |
 |---|---|---|---|
 | `size` | `"xs" \| "sm" \| "md"` | `"sm"` | Tamaño tipográfico |
-| `color` | `"white" \| "muted" \| "accent" \| "black"` | `"black"` | Color del texto |
-| `border` | `"default" \| "error"` | `"default"` | Estado del borde |
 | `className` | `string` | — | Clases adicionales |
 
 Acepta todos los atributos nativos de `<textarea>` (`rows`, `placeholder`, `disabled`, `id`, `onChange`, etc.).
@@ -295,7 +290,7 @@ Acepta todos los atributos nativos de `<textarea>` (`rows`, `placeholder`, `disa
 </div>
 
 // Estado de error
-<Textarea border="error" aria-invalid="true" />
+<Textarea aria-invalid="true" />
 ```
 
 ---

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateSuperadminRequest } from "@/lib/api/superadmin/auth";
-import { cancelTicketPackage } from "@/lib/api/superadmin/tickets";
+import { cancelStockPackage } from "@/lib/api/superadmin/stock-packages";
 
 export async function PATCH(
   req: NextRequest,
@@ -12,7 +12,7 @@ export async function PATCH(
   const { id, packageId } = await params;
 
   try {
-    const pkg = await cancelTicketPackage(id, packageId);
+    const pkg = await cancelStockPackage(id, packageId);
 
     if (!pkg) {
       return NextResponse.json(

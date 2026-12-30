@@ -45,29 +45,57 @@ type ValidationHourlyRawRow = {
   validated_count: bigint;
 };
 
+type OrderTotalsRow = {
+  total_orders: bigint;
+  tickets_sold: bigint;
+  revenue: number;
+  discounted_orders: bigint;
+  discounts: number;
+  service_charges: number;
+};
+
+type TicketOrderTotalsRow = {
+  validated: bigint;
+  issued_sold: bigint;
+  issued_invitations: bigint;
+};
+
+type TicketTypeSalesRow = {
+  ticketTypeId: string;
+  title: string | null;
+  type: string | null;
+  tickets_sold: bigint;
+  revenue: number;
+};
+
+type ValidationByTokenRow = {
+  tokenId: string | null;
+  notes: string | null;
+  token: string | null;
+  validated_count: bigint;
+};
+
 export const getEventDetailedStats = cache(
   async (
     eventId: string,
     producerId: string
   ): Promise<EventDetailedStats | null> => {
+    // 12 parallel queries (was 17 + 1 sequential). Aggregates over the same
+    // rows are merged with FILTER (...) — keep it that way when adding
+    // metrics instead of adding another query (pg pool max is 10).
     const [
       event,
       packageGroups,
-      totalSales,
-      totalOrders,
-      ordersByTicketType,
-      validatedTickets,
-      ticketOrdersIssued,
-      discountedOrders,
-      invitationTicketOrdersIssued,
+      orderTotalsRows,
+      ticketTypeSalesRows,
+      ticketOrderTotalsRows,
       hourlyRaw,
       dailyRaw,
       weekdayRaw,
       eventPayments,
       revenueByPaymentMethodRaw,
-      financialTotals,
       validationHourlyRaw,
-      validatedWithSession,
+      validationByTokenRaw,
     ] = await Promise.all([
       // 1. Event metadata + access guard (producerId ensures ownership)
       prisma.event.findUnique({
@@ -75,68 +103,62 @@ export const getEventDetailedStats = cache(
         select: { id: true, title: true, status: true, dates: true },
       }),
       // 2. Ticket packages → WAC calculation (same pattern as getProfitReport)
-      prisma.ticketPackage.groupBy({
+      prisma.stockPackage.groupBy({
         by: ["status"],
         _sum: { quantity: true, totalPrice: true },
         where: { producerId, status: { not: "CANCELED" } },
       }),
-      // 3. Total sales for this event
-      prisma.order.aggregate({
-        _sum: { totalPrice: true, quantity: true },
-        where: { eventId, status: "PAID", isInvitation: false },
-      }),
-      // 4. Total number of orders. The system creates an Order for every
-      // ticket issued — sold or invited — so this counts both (per business
-      // rule: "Órdenes totales son todas las órdenes completadas").
-      prisma.order.count({
-        where: { eventId, status: "PAID" },
-      }),
-      // 5. Sales grouped by ticket type
-      prisma.order.groupBy({
-        by: ["ticketTypeId"],
-        _sum: { totalPrice: true, quantity: true },
-        where: { eventId, status: "PAID", isInvitation: false },
-      }),
-      // 6. Validated tickets (attended). Counts every scanned QR regardless
-      // of whether the order was sold or invited — validators at the door
-      // don't distinguish, so this must include invitations too.
-      prisma.ticketOrder.count({
-        where: {
-          eventId,
-          status: "VALIDATED",
-          order: { status: "PAID" },
-        },
-      }),
-      // 6b. Physical (paid, non-invitation) tickets issued — one TicketOrder
-      // per event date per unit purchased, so an event with 2 dates yields 2
-      // TicketOrders per unit sold. This is what "Tickets vendidos" means in
-      // this report: every QR that was paid for, not the purchase-order
-      // quantity (an order with 3 entradas across 2 dates issues 6 QRs).
-      prisma.ticketOrder.count({
-        where: {
-          eventId,
-          order: { status: "PAID", isInvitation: false },
-        },
-      }),
-      // 7. Orders that used a discount code or promotion
-      prisma.order.count({
-        where: {
-          eventId,
-          status: "PAID",
-          isInvitation: false,
-          OR: [{ hasCode: true }, { hasPromo: true }],
-        },
-      }),
-      // 7b. Physical QRs issued for invitations (same one-per-date-per-unit
-      // rule as 6b). This — not a sum of Order.quantity — is what
-      // "Invitaciones" means in this report: every QR issued from
-      // add-invitation-dialog.
-      prisma.ticketOrder.count({
-        where: {
-          eventId,
-          order: { status: "PAID", isInvitation: true },
-        },
-      }),
+      // 3. Order totals over the event's PAID orders:
+      // - total_orders: ALL paid orders, invitations included (business
+      //   rule: "Órdenes totales son todas las órdenes completadas").
+      // - tickets_sold / revenue / discounted_orders / discounts /
+      //   service_charges: sold orders only (no invitations).
+      prisma.$queryRaw<OrderTotalsRow[]>`
+        SELECT
+          COUNT(*) AS total_orders,
+          COALESCE(SUM(quantity) FILTER (WHERE NOT "isInvitation"), 0) AS tickets_sold,
+          CAST(COALESCE(SUM("totalPrice") FILTER (WHERE NOT "isInvitation"), 0) AS FLOAT8) AS revenue,
+          COUNT(*) FILTER (WHERE NOT "isInvitation" AND ("hasCode" OR "hasPromo")) AS discounted_orders,
+          CAST(COALESCE(SUM("discountAmount") FILTER (WHERE NOT "isInvitation"), 0) AS FLOAT8) AS discounts,
+          CAST(COALESCE(SUM("serviceChargeAmount") FILTER (WHERE NOT "isInvitation"), 0) AS FLOAT8) AS service_charges
+        FROM orders
+        WHERE "eventId" = ${eventId}
+          AND status = 'PAID'
+      `,
+      // 4. Sales grouped by ticket type (sold orders only), with the type's
+      // title/type joined in (no follow-up query).
+      prisma.$queryRaw<TicketTypeSalesRow[]>`
+        SELECT
+          o."ticketTypeId" AS "ticketTypeId",
+          tt.title AS title,
+          tt.type::text AS type,
+          COALESCE(SUM(o.quantity), 0) AS tickets_sold,
+          CAST(COALESCE(SUM(o."totalPrice"), 0) AS FLOAT8) AS revenue
+        FROM orders o
+        LEFT JOIN ticket_types tt ON tt.id = o."ticketTypeId"
+        WHERE o."eventId" = ${eventId}
+          AND o.status = 'PAID'
+          AND o."isInvitation" = false
+        GROUP BY o."ticketTypeId", tt.title, tt.type
+      `,
+      // 5. Physical QR counts (TicketOrder) of PAID orders:
+      // - validated: every scanned QR, sold or invited — validators at the
+      //   door don't distinguish, so this includes invitations.
+      // - issued_sold: "Tickets vendidos" = every QR that was paid for (one
+      //   per event date per unit: 3 entradas × 2 fechas = 6 QRs), not the
+      //   purchase-order quantity.
+      // - issued_invitations: "Invitaciones" = every QR issued from
+      //   add-invitation-dialog (same one-per-date-per-unit rule).
+      prisma.$queryRaw<TicketOrderTotalsRow[]>`
+        SELECT
+          COUNT(*) FILTER (WHERE t.status = 'VALIDATED') AS validated,
+          COUNT(*) FILTER (WHERE NOT o."isInvitation") AS issued_sold,
+          COUNT(*) FILTER (WHERE o."isInvitation") AS issued_invitations
+        FROM ticket_orders t
+        JOIN orders o ON o.id = t."orderId"
+        WHERE t."eventId" = ${eventId}
+          AND o.status = 'PAID'
+      `,
       // 8. Sales by hour of day (Argentina timezone)
       // Column names use camelCase because no @map is set on Order fields
       prisma.$queryRaw<HourlyRawRow[]>`
@@ -205,11 +227,6 @@ export const getEventDetailedStats = cache(
           AND "isInvitation" = false
         GROUP BY "paymentMethodId"
       `,
-      // 13. Sum of discount amounts and service charges (from orders with new fields)
-      prisma.order.aggregate({
-        _sum: { discountAmount: true, serviceChargeAmount: true },
-        where: { eventId, status: "PAID", isInvitation: false },
-      }),
       // 14. Validations grouped by hour of day (Argentina timezone) — when
       // people actually walked in, as opposed to when they bought.
       prisma.$queryRaw<ValidationHourlyRawRow[]>`
@@ -225,23 +242,34 @@ export const getEventDetailedStats = cache(
         GROUP BY hour
         ORDER BY hour
       `,
-      // 15. Validated tickets with their validator session/token, to group
-      // attendance by door/device (which ValidatorToken scanned them).
-      prisma.ticketOrder.findMany({
-        where: {
-          eventId,
-          status: "VALIDATED",
-          order: { status: "PAID" },
-        },
-        select: {
-          validatorSession: {
-            select: {
-              validatorToken: { select: { id: true, notes: true, token: true } },
-            },
-          },
-        },
-      }),
+      // 15. Validated QRs grouped by the ValidatorToken (door/device) whose
+      // session scanned them. tokenId NULL = validated without a session.
+      prisma.$queryRaw<ValidationByTokenRow[]>`
+        SELECT
+          vt.id AS "tokenId",
+          vt.notes AS notes,
+          vt.token AS token,
+          COUNT(*) AS validated_count
+        FROM ticket_orders t
+        JOIN orders o ON o.id = t."orderId"
+        LEFT JOIN validator_sessions s ON s.id = t."validatedBy"
+        LEFT JOIN validator_tokens vt ON vt.id = s."validatorTokenId"
+        WHERE t."eventId" = ${eventId}
+          AND t.status = 'VALIDATED'
+          AND o.status = 'PAID'
+        GROUP BY vt.id, vt.notes, vt.token
+      `,
     ]);
+
+    const orderTotals = orderTotalsRows[0];
+    const ticketOrderTotals = ticketOrderTotalsRows[0];
+    const totalOrders = Number(orderTotals?.total_orders ?? 0);
+    const discountedOrders = Number(orderTotals?.discounted_orders ?? 0);
+    const validatedTickets = Number(ticketOrderTotals?.validated ?? 0);
+    const ticketOrdersIssued = Number(ticketOrderTotals?.issued_sold ?? 0);
+    const invitationTicketOrdersIssued = Number(
+      ticketOrderTotals?.issued_invitations ?? 0
+    );
 
     if (!event) return null;
 
@@ -269,20 +297,14 @@ export const getEventDetailedStats = cache(
     const wac = wacDenominator > 0 ? wacNumerator / wacDenominator : 0;
 
     // ── Event totals ─────────────────────────────────────────────────────────
-    const totalRevenue = parseFloat(
-      (totalSales._sum.totalPrice ?? 0).toString()
-    );
-    const totalTicketsSold = totalSales._sum.quantity ?? 0;
+    const totalRevenue = Number(orderTotals?.revenue ?? 0);
+    const totalTicketsSold = Number(orderTotals?.tickets_sold ?? 0);
     const estimatedCost = totalTicketsSold * wac;
     const profit = totalRevenue - estimatedCost;
     const margin = totalRevenue > 0 ? (profit / totalRevenue) * 100 : null;
 
-    const totalDiscountsGiven = parseFloat(
-      (financialTotals._sum.discountAmount ?? 0).toString()
-    );
-    const totalServiceCharges = parseFloat(
-      (financialTotals._sum.serviceChargeAmount ?? 0).toString()
-    );
+    const totalDiscountsGiven = Number(orderTotals?.discounts ?? 0);
+    const totalServiceCharges = Number(orderTotals?.service_charges ?? 0);
     const netTicketRevenue = totalRevenue - totalServiceCharges;
     const ticketProfit = netTicketRevenue - estimatedCost;
     const averageTicketPrice =
@@ -303,29 +325,17 @@ export const getEventDetailedStats = cache(
         : null;
 
     // ── Ticket type breakdown ────────────────────────────────────────────────
-    const ticketTypeIds = ordersByTicketType.map((o) => o.ticketTypeId);
-    const ticketTypes =
-      ticketTypeIds.length > 0
-        ? await prisma.ticketType.findMany({
-            where: { id: { in: ticketTypeIds } },
-            select: { id: true, title: true, type: true },
-          })
-        : [];
-
-    const ttMap = new Map(ticketTypes.map((tt) => [tt.id, tt]));
-
-    const ticketTypeBreakdown: TicketTypeBreakdown[] = ordersByTicketType
-      .map((o) => {
-        const tt = ttMap.get(o.ticketTypeId);
-        const ticketsSold = o._sum.quantity ?? 0;
-        const revenue = parseFloat((o._sum.totalPrice ?? 0).toString());
+    const ticketTypeBreakdown: TicketTypeBreakdown[] = ticketTypeSalesRows
+      .map((row) => {
+        const ticketsSold = Number(row.tickets_sold);
+        const revenue = Number(row.revenue);
         const avgPrice = ticketsSold > 0 ? revenue / ticketsSold : 0;
         const sharePercent =
           totalTicketsSold > 0 ? (ticketsSold / totalTicketsSold) * 100 : 0;
         return {
-          ticketTypeId: o.ticketTypeId,
-          ticketTypeTitle: tt?.title ?? "Sin nombre",
-          ticketTypeType: tt?.type ?? "NORMAL",
+          ticketTypeId: row.ticketTypeId,
+          ticketTypeTitle: row.title ?? "Sin nombre",
+          ticketTypeType: row.type ?? "NORMAL",
           ticketsSold,
           revenue,
           avgPrice,
@@ -380,33 +390,24 @@ export const getEventDetailedStats = cache(
     );
 
     // ── Validation by token/door (query 15) ──────────────────────────────────
-    const tokenCounts = new Map<string, { label: string; count: number }>();
     let validatedWithoutSession = 0;
-    for (const t of validatedWithSession) {
-      const token = t.validatorSession?.validatorToken;
-      if (!token) {
-        validatedWithoutSession++;
+    const validationByToken: ValidatorTokenBreakdown[] = [];
+    for (const row of validationByTokenRaw) {
+      const count = Number(row.validated_count);
+      if (!row.tokenId || !row.token) {
+        validatedWithoutSession += count;
         continue;
       }
-      const existing = tokenCounts.get(token.id);
-      if (existing) {
-        existing.count++;
-      } else {
-        tokenCounts.set(token.id, {
-          label: token.notes || `Token ${token.token.slice(0, 8)}`,
-          count: 1,
-        });
-      }
-    }
-    const validationByToken: ValidatorTokenBreakdown[] = Array.from(
-      tokenCounts.entries()
-    )
-      .map(([tokenId, { label, count }]) => ({
-        tokenId,
-        label,
+      validationByToken.push({
+        tokenId: row.tokenId,
+        label: row.notes || `Token ${row.token.slice(0, 8)}`,
         validatedCount: count,
-      }))
-      .sort((a, b) => b.validatedCount - a.validatedCount);
+      });
+    }
+    validationByToken.sort(
+      (a, b) =>
+        b.validatedCount - a.validatedCount || a.label.localeCompare(b.label)
+    );
     if (validatedWithoutSession > 0) {
       validationByToken.push({
         tokenId: "none",
@@ -521,9 +522,10 @@ export async function getEventDetailedStatsForMember(
 
 // ─── Event list for reports index ─────────────────────────────────────────────
 
-export async function getEventListForReports(producerId: string) {
+/** Events of a producer; `null` = every producer (SUPERADMIN). */
+export async function getEventListForReports(producerId: string | null) {
   return prisma.event.findMany({
-    where: { producerId, status: { not: "DELETED" } },
+    where: { ...(producerId ? { producerId } : {}), status: { not: "DELETED" } },
     select: {
       id: true,
       title: true,

@@ -26,14 +26,32 @@ export function computeEventEndDate(datesJson: string): Date | null {
  */
 export async function getAccessibleEvents(user: SessionUser) {
   const filter = buildEventAccessFilter(user);
+  // The whole list is serialized to client components (events list, code
+  // forms): select only what they render. Do not add `tickets` back — it
+  // loaded every issued ticket id of every event.
   return prisma.event.findMany({
     where: {
       ...filter,
       status: { not: "DELETED" },
     },
-    include: {
-      producer: true,
-      tickets: { select: { id: true } },
+    select: {
+      id: true,
+      title: true,
+      slug: true,
+      address: true,
+      venue: true,
+      city: true,
+      state: true,
+      dates: true,
+      status: true,
+      eventType: true,
+      image: true,
+      thumbnailImage: true,
+      startDate: true,
+      eventEndDate: true,
+      createdAt: true,
+      producerId: true,
+      producer: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -129,7 +147,8 @@ export const getSingleEvent = cache(async (eventId: string) => {
           },
         },
       },
-      validatorToken: true,
+      // Never include validatorToken: tokens grant access to the validation app.
+      // Read them only through the authorized getTokensByEvent action.
     },
   });
 });
@@ -210,13 +229,15 @@ export const getEventById = cache(async (eventId: string) => {
         where: { status: { not: "DELETED" } },
       },
       eventPayments: {
-        // Nunca incluir apiKey: este evento se serializa a componentes cliente
-        include: { paymentMethod: { omit: { apiKey: true } } },
+        // PaymentMethod has no secrets (MP tokens live encrypted in
+        // MercadoPagoAccount, never included here).
+        include: { paymentMethod: true },
       },
       discountCode: {
         where: { status: { not: "DELETED" } },
       },
-      validatorToken: true,
+      // Never include validatorToken: tokens grant access to the validation app.
+      // Read them only through the authorized getTokensByEvent action.
     },
   });
 
@@ -232,33 +253,135 @@ export const getEventById = cache(async (eventId: string) => {
   };
 });
 
+const EVENT_HEADER_SELECT = {
+  id: true,
+  title: true,
+  slug: true,
+  address: true,
+  state: true,
+  city: true,
+  producerId: true,
+  image: true,
+  imagePublicId: true,
+  thumbnailImage: true,
+  thumbnailImagePublicId: true,
+  dates: true,
+  status: true,
+  eventType: true,
+  venue: true,
+  startDate: true,
+  saleEndDate: true,
+  eventEndDate: true,
+  createdAt: true,
+} satisfies Prisma.EventSelect;
+
 /**
- * Lightweight query for the dashboard event overview page.
- * Only fetches the fields needed to render the header and action grid.
+ * Lightweight event loader for dashboard page headers and the event hub:
+ * scalar columns only, one query, no Decimals (no serialize() needed).
+ * Use this instead of getEventById when a page only needs title/status/etc.
+ * — getEventById pulls producer, ticket types, payments, codes and tokens.
  */
-export const getEventForOverview = cache(async (eventId: string) => {
+export const getEventHeader = cache(async (eventId: string) => {
+  return prisma.event.findUnique({
+    where: { id: eventId },
+    select: EVENT_HEADER_SELECT,
+  });
+});
+
+export type EventHeader = NonNullable<
+  Prisma.PromiseReturnType<typeof getEventHeader>
+>;
+
+/** Fields edited in /dashboard/evento/[id]/detalles (no UI elsewhere). */
+export async function getEventDetailsForEdit(eventId: string) {
   return prisma.event.findUnique({
     where: { id: eventId },
     select: {
       id: true,
       title: true,
-      slug: true,
-      description: true,
-      address: true,
-      state: true,
-      city: true,
-      producerId: true,
-      image: true,
-      dates: true,
       status: true,
-      eventType: true,
-      venue: true,
-      startDate: true,
-      saleEndDate: true,
-      eventEndDate: true,
-      createdAt: true,
+      category: true,
+      ageRestriction: true,
+      restrictions: true,
+      legalText: true,
+      website: true,
     },
   });
+}
+
+export type EventDetailsForEdit = NonNullable<
+  Prisma.PromiseReturnType<typeof getEventDetailsForEdit>
+>;
+
+/**
+ * Loader for the edit wizard (evento/[id]/editar): the fields of its 3 steps
+ * (step 1 re-sends category/restrictions/legal text/website, so they must be
+ * loaded) plus the producer's state/city used as default location. One query
+ * instead of getEventById + a sequential getProducerById.
+ */
+export async function getEventForEdit(eventId: string) {
+  return prisma.event.findUnique({
+    where: { id: eventId },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      category: true,
+      legalText: true,
+      website: true,
+      restrictions: true,
+      ageRestriction: true,
+      dates: true,
+      saleEndDate: true,
+      state: true,
+      city: true,
+      address: true,
+      venue: true,
+      producer: { select: { state: true, city: true } },
+    },
+  });
+}
+
+export type EventForEdit = NonNullable<
+  Prisma.PromiseReturnType<typeof getEventForEdit>
+>;
+
+/** Event hub (evento/[id]) loader — same query as getEventHeader. */
+export const getEventForOverview = getEventHeader;
+
+/**
+ * Loader for the dashboard sale pages (vender-entrada, venta-rapida): ticket
+ * types, active discount codes and the producer's service charge. Unlike
+ * getSingleEvent it does NOT load every issued ticket of the event (which
+ * grew with sales) nor validator tokens. Prices are returned as numbers.
+ */
+export const getEventForSale = cache(async (eventId: string) => {
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+      producerId: true,
+      dates: true,
+      producer: {
+        select: { email: true, configuration: { select: { serviceCharge: true } } },
+      },
+      ticketTypes: { where: { status: { not: "DELETED" } } },
+      discountCode: { where: { status: { not: "DELETED" } } },
+    },
+  });
+
+  if (!event) return null;
+
+  return {
+    ...event,
+    ticketTypes: event.ticketTypes.map((tt) => ({
+      ...tt,
+      price: tt.price.toNumber(),
+      discount: tt.discount?.toNumber() ?? null,
+    })),
+  };
 });
 
 export async function getStats({

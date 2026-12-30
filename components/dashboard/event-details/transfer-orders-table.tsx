@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState, useTransition } from "react";
 import {
   Table,
@@ -57,6 +59,7 @@ export default function TransferOrdersTable({
         toast({
           variant: "destructive",
           title: "Error al confirmar el pago",
+          description: getActionErrorMessage(error, undefined),
         });
       } finally {
         setActiveOrderId(null);
@@ -74,6 +77,7 @@ export default function TransferOrdersTable({
         toast({
           variant: "destructive",
           title: "Error al cancelar la orden",
+          description: getActionErrorMessage(error, undefined),
         });
       } finally {
         setActiveOrderId(null);

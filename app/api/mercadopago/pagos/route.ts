@@ -9,23 +9,22 @@ import {
 import { verifyMercadoPagoSignature } from "@/lib/api/mercadopago-webhook";
 
 /**
- * Webhook de pagos de entradas (Checkout Pro en la cuenta de la productora).
+ * Webhook de pagos de entradas (preferencia creada con el token OAuth de la
+ * cuenta de MercadoPago vinculada por la productora).
  *
  * Nunca confía en el payload: re-consulta el pago a la API de MP con el token
  * de la cuenta que cobró, y valida orden, cuenta (collector), monto y moneda
  * antes de emitir entradas.
  *
- * Query params:
- * - `o=<orderId>`: preferencias nuevas.
- * - `e=<eventId>`: LEGACY, preferencias creadas antes de la vinculación OAuth.
- *   Se puede quitar cuando ya no queden órdenes PENDING viejas.
+ * Query param `o=<orderId>`. El formato viejo `e=<eventId>` (preferencias
+ * creadas con Access Token manual) se eliminó junto con ese modo el 2026-12-29:
+ * esos métodos de pago ya no existen, así que no habría token para verificar.
  */
 
 type ResolvedTarget = {
-  orderId: string | null;
+  orderId: string;
   paymentMethodId: string;
-  expectedTotal: number | null;
-  legacy: boolean;
+  expectedTotal: number;
 };
 
 async function resolveTarget(url: URL): Promise<ResolvedTarget | null> {
@@ -40,22 +39,6 @@ async function resolveTarget(url: URL): Promise<ResolvedTarget | null> {
       orderId,
       paymentMethodId: order.paymentMethodId,
       expectedTotal: Number(order.totalPrice ?? 0),
-      legacy: false,
-    };
-  }
-
-  const eventId = url.searchParams.get("e");
-  if (eventId) {
-    const eventPayment = await prisma.eventPayment.findFirst({
-      where: { eventId, paymentMethod: { type: "DIGITAL" } },
-      select: { paymentMethodId: true },
-    });
-    if (!eventPayment) return null;
-    return {
-      orderId: null,
-      paymentMethodId: eventPayment.paymentMethodId,
-      expectedTotal: null,
-      legacy: true,
     };
   }
 
@@ -129,9 +112,9 @@ export async function POST(req: Request) {
       payment.metadata?.order_id ??
       payment.metadata?.orderId ??
       null;
-    const orderId = target.orderId ?? paymentOrderId;
+    const orderId = target.orderId;
 
-    if (!orderId || (target.orderId && paymentOrderId !== target.orderId)) {
+    if (paymentOrderId !== orderId) {
       console.error("MP webhook: el pago no corresponde a la orden", {
         paymentId: payment.id,
         paymentOrderId,
@@ -141,7 +124,6 @@ export async function POST(req: Request) {
     }
 
     if (
-      credentials.mpUserId &&
       payment.collector_id !== undefined &&
       String(payment.collector_id) !== credentials.mpUserId
     ) {
@@ -154,29 +136,13 @@ export async function POST(req: Request) {
       return new Response(null, { status: 200 });
     }
 
-    if (
-      target.expectedTotal !== null &&
-      (payment.transaction_amount ?? 0) + 0.01 < target.expectedTotal
-    ) {
+    if ((payment.transaction_amount ?? 0) + 0.01 < target.expectedTotal) {
       console.error("MP webhook: monto pagado menor al total de la orden", {
         paymentId: payment.id,
         paid: payment.transaction_amount,
         expected: target.expectedTotal,
       });
       return new Response(null, { status: 200 });
-    }
-
-    if (target.legacy) {
-      // Rama legacy: validar al menos que la orden sea del evento notificado
-      const eventId = url.searchParams.get("e");
-      const order = await prisma.order.findUnique({
-        where: { id: orderId },
-        select: { eventId: true },
-      });
-      if (!order || order.eventId !== eventId) {
-        console.error("MP webhook (legacy): la orden no es del evento", orderId);
-        return new Response(null, { status: 200 });
-      }
     }
 
     await markOrderAsPaid(orderId, {

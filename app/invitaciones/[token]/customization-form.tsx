@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm, useFieldArray } from "react-hook-form";
@@ -101,10 +103,13 @@ export function CustomizationForm({ token, order }: CustomizationFormProps) {
     try {
       await submitCustomizationForm(token, data.tickets);
       router.refresh();
-    } catch {
+    } catch (error) {
       toast({
         title: "Error",
-        description: "No se pudo guardar la información. Intentá de nuevo.",
+        description: getActionErrorMessage(
+          error,
+          "No se pudo guardar la información. Intentá de nuevo.",
+        ),
         variant: "destructive",
       });
     } finally {

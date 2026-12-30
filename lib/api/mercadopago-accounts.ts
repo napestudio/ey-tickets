@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-box";
-import { isMercadoPagoOAuthEnabled } from "./mercadopago-config";
 import {
   MercadoPagoAuthError,
   refreshTokens,
@@ -12,9 +11,10 @@ import {
 /**
  * Cuentas de MercadoPago vinculadas por OAuth.
  *
- * Este es el ÚNICO módulo que lee o escribe tokens de MercadoPago (tanto los
- * OAuth cifrados como el `apiKey` manual legacy). Cualquier otra query que
- * vuelva al cliente debe usar `MP_ACCOUNT_DISPLAY_SELECT` u omitir `apiKey`.
+ * Este es el ÚNICO módulo que lee o escribe tokens de MercadoPago (cifrados).
+ * Cualquier otra query que vuelva al cliente debe usar
+ * `MP_ACCOUNT_DISPLAY_SELECT`. Desde 2026-12-29 no existe más el modo manual
+ * (Access Token pegado a mano): solo cuentas vinculadas por OAuth.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,9 +34,9 @@ export const MP_ACCOUNT_DISPLAY_SELECT = {
 
 export type SellerCredentials = {
   accessToken: string;
-  /** collector_id esperado en los pagos. null para tokens manuales legacy. */
-  mpUserId: string | null;
-  accountId: string | null;
+  /** collector_id esperado en los pagos. */
+  mpUserId: string;
+  accountId: string;
 };
 
 type CredentialPurpose =
@@ -54,7 +54,6 @@ export async function getSellerAccessToken(
     select: {
       type: true,
       enabled: true,
-      apiKey: true,
       mercadoPagoAccount: {
         select: {
           id: true,
@@ -70,34 +69,28 @@ export async function getSellerAccessToken(
   if (!method || method.type !== "DIGITAL") return null;
   if (purpose === "checkout" && !method.enabled) return null;
 
+  // Only OAuth-linked accounts can charge (the manual Access Token mode was
+  // removed on 2026-12-29).
   const account = method.mercadoPagoAccount;
-  if (account) {
-    if (purpose === "checkout" && account.status !== "ACTIVE") return null;
+  if (!account) return null;
+  if (purpose === "checkout" && account.status !== "ACTIVE") return null;
 
-    let accessTokenEnc = account.accessTokenEnc;
-    const remaining = account.expiresAt.getTime() - Date.now();
-    if (account.status === "ACTIVE" && remaining < LAZY_REFRESH_THRESHOLD_MS) {
-      const refreshed = await refreshAccount(account.id, LAZY_REFRESH_THRESHOLD_MS);
-      if (refreshed) {
-        accessTokenEnc = refreshed.accessTokenEnc;
-      } else if (purpose === "checkout" || remaining <= 0) {
-        return null;
-      }
+  let accessTokenEnc = account.accessTokenEnc;
+  const remaining = account.expiresAt.getTime() - Date.now();
+  if (account.status === "ACTIVE" && remaining < LAZY_REFRESH_THRESHOLD_MS) {
+    const refreshed = await refreshAccount(account.id, LAZY_REFRESH_THRESHOLD_MS);
+    if (refreshed) {
+      accessTokenEnc = refreshed.accessTokenEnc;
+    } else if (purpose === "checkout" || remaining <= 0) {
+      return null;
     }
-
-    return {
-      accessToken: decryptSecret(accessTokenEnc),
-      mpUserId: account.mpUserId,
-      accountId: account.id,
-    };
   }
 
-  // Sin cuenta vinculada: token manual legacy. Con OAuth activo ya no se usa
-  // para cobrar (re-vinculación forzada), pero el webhook lo sigue aceptando
-  // para no perder pagos de preferencias creadas antes de activar OAuth.
-  if (!method.apiKey) return null;
-  if (purpose === "checkout" && isMercadoPagoOAuthEnabled()) return null;
-  return { accessToken: method.apiKey, mpUserId: null, accountId: null };
+  return {
+    accessToken: decryptSecret(accessTokenEnc),
+    mpUserId: account.mpUserId,
+    accountId: account.id,
+  };
 }
 
 type LockedAccountRow = {
@@ -285,15 +278,13 @@ export async function upsertLinkedAccount(
         },
         update: tokenData,
       });
-      await tx.paymentMethod.update({
-        where: { id: method.id },
-        data: { apiKey: null },
-      });
+      await clearRelinkRequired(tx, producerId);
       return { ok: true, paymentMethodId: method.id };
     }
 
     if (sameAccount) {
       await tx.mercadoPagoAccount.update({ where: accountKey, data: tokenData });
+      await clearRelinkRequired(tx, producerId);
       return { ok: true, paymentMethodId: sameAccount.paymentMethodId };
     }
 
@@ -316,7 +307,23 @@ export async function upsertLinkedAccount(
         ...tokenData,
       },
     });
+    await clearRelinkRequired(tx, producerId);
     return { ok: true, paymentMethodId: method.id };
+  });
+}
+
+/**
+ * The 2026-12-29 migration deleted the legacy manual-token methods and flagged
+ * those producers (`mercadoPagoRelinkRequired`) so the dashboard shows a banner.
+ * Linking any account clears it.
+ */
+async function clearRelinkRequired(
+  tx: Prisma.TransactionClient,
+  producerId: string,
+) {
+  await tx.producer.updateMany({
+    where: { id: producerId, mercadoPagoRelinkRequired: true },
+    data: { mercadoPagoRelinkRequired: false },
   });
 }
 
@@ -335,15 +342,10 @@ export async function unlinkMercadoPagoAccount(
  * no está vinculada/activa.
  */
 export function chargeableDigitalPaymentMethodWhere(): Prisma.PaymentMethodWhereInput {
-  const linked: Prisma.PaymentMethodWhereInput = {
-    mercadoPagoAccount: { is: { status: "ACTIVE" } },
-  };
   return {
     type: "DIGITAL",
     enabled: true,
-    ...(isMercadoPagoOAuthEnabled()
-      ? linked
-      : { OR: [linked, { apiKey: { not: null } }] }),
+    mercadoPagoAccount: { is: { status: "ACTIVE" } },
   };
 }
 

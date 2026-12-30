@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -78,9 +80,6 @@ export function InviteUserDialog({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
-  const [expirationDate, setExpirationDate] = useState<Date | undefined>(
-    new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 días a partir de hoy
-  );
 
   const timeZone = "America/Argentina/Buenos_Aires";
   const today = toZonedTime(new Date(), timeZone);
@@ -114,7 +113,7 @@ export function InviteUserDialog({
         form.reset();
       })
       .catch((error: Error) => {
-        setSubmitError(error.message || "Error enviando la invitación");
+        setSubmitError(getActionErrorMessage(error, "Error enviando la invitación"));
         setIsLoading(false);
       });
   }

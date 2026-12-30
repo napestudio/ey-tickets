@@ -1,6 +1,7 @@
 import { getSession } from "@/lib/auth/get-session";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { isOrgAdmin } from "@/lib/permissions";
+import { getEventHeader } from "@/lib/api/eventos";
 import {
   getEventDetailedStats,
   getEventDetailedStatsForMember,
@@ -29,7 +30,11 @@ export default async function EventReportPage({ params }: EventReportPageProps) 
   if (role !== "SUPERADMIN" && !producerId) redirect("/dashboard");
 
   const { eventId } = await params;
-  const pid = producerId!;
+  // SUPERADMIN has no producer: read the report with the event's own producer.
+  const pid =
+    role === "SUPERADMIN"
+      ? (await getEventHeader(eventId))?.producerId ?? ""
+      : producerId!;
 
   const stats =
     isOrgAdmin(role) || role === "SUPERADMIN"

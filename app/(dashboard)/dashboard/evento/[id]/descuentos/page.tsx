@@ -3,8 +3,9 @@ import Link from "next/link";
 import AccionesTab from "@/components/dashboard/event-details/acciones-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById } from "@/lib/actions";
-import { Evento } from "@/types/event";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
+import { getEventHeader } from "@/lib/api/eventos";
+import { getDiscountCodesByEvent } from "@/lib/api/descuento-code";
 import { ArrowLeft } from "lucide-react";
 
 export default async function DescuentosPage({
@@ -13,7 +14,12 @@ export default async function DescuentosPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const evento = await getEventById(id);
+  // The guard and the header are cache()d (shared with the event layout).
+  const [, evento, discountCode] = await Promise.all([
+    requireEventPageAccess(id),
+    getEventHeader(id),
+    getDiscountCodesByEvent(id),
+  ]);
 
   if (!evento) return null;
 
@@ -29,7 +35,7 @@ export default async function DescuentosPage({
           Volver al evento
         </Link>
       </Button>
-      <AccionesTab evento={evento as unknown as Evento} />
+      <AccionesTab evento={{ id: evento.id, discountCode }} />
     </div>
   );
 }

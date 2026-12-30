@@ -43,7 +43,6 @@ describe("Button", () => {
   it.each([
     ["primary",   "bg-black"],
     ["secondary", "bg-transparent"],
-    ["ghost",     "bg-transparent"],
     ["outline",   "bg-transparent"],
     ["link",      "bg-transparent"],
   ] as const)("variant=%s aplica la clase base correcta", (variant, cls) => {

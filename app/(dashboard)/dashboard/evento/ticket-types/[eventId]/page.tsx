@@ -1,8 +1,6 @@
-import {
-  getEventById,
-  getRemainingTicketsForEvent,
-  getTicketTypesWithStatsByEventId,
-} from "@/lib/actions";
+import { getTicketTypesWithStatsByEventId } from "@/lib/actions";
+import { getEventHeader } from "@/lib/api/eventos";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
 import TicketTypesTable from "@/app/(dashboard)/dashboard/components/ticket-types-table/ticket-types-table";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
@@ -13,7 +11,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Dashboard | Tipos de tickets",
+  title: "Dashboard | Tipos de entrada",
 };
 
 export default async function TicketTypePage({
@@ -22,13 +20,13 @@ export default async function TicketTypePage({
   params: Promise<{ eventId: string }>;
 }) {
   const { eventId } = await params;
-  const evento = await getEventById(eventId);
-
-  if (!evento) notFound();
-
-  const [rawTicketTypes] = await Promise.all([
+  await requireEventPageAccess(eventId);
+  const [evento, rawTicketTypes] = await Promise.all([
+    getEventHeader(eventId),
     getTicketTypesWithStatsByEventId(eventId),
   ]);
+
+  if (!evento) notFound();
 
   const ticketTypes = rawTicketTypes.map((t) => ({
     id: t.id,
@@ -44,7 +42,7 @@ export default async function TicketTypePage({
   return (
     <div className="space-y-6 pb-8">
       <DashboardHeader
-        title="Tipos de tickets"
+        title="Tipos de entrada"
         subtitle={`Evento: ${evento.title}`}
       />
       <div className="flex items-center justify-between">
@@ -57,7 +55,7 @@ export default async function TicketTypePage({
         <Button size="sm" asChild>
           <Link href={`/dashboard/evento/${eventId}/ticket-types/new`}>
             <Plus className="mr-2 h-4 w-4" />
-            Nuevo tipo de ticket
+            Nuevo tipo de entrada
           </Link>
         </Button>
       </div>

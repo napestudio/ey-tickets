@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,13 @@ import {
   getLinkErrorMessage,
   type MercadoPagoLinkMessage,
 } from "@/lib/mercadopago-link-channel";
+
+// Whether this window was opened as the OAuth popup. Browser-only and fixed for
+// the window's lifetime, so there is nothing to subscribe to.
+const subscribeNoop = () => () => {};
+const getIsPopup = () =>
+  window.opener !== null || window.name === MP_LINK_WINDOW_NAME;
+const getIsPopupOnServer = () => false;
 
 export default function LinkResult({
   success,
@@ -22,7 +29,11 @@ export default function LinkResult({
   paymentMethodId: string | null;
   flowId: string | null;
 }) {
-  const [isPopup, setIsPopup] = useState(false);
+  const isPopup = useSyncExternalStore(
+    subscribeNoop,
+    getIsPopup,
+    getIsPopupOnServer,
+  );
 
   useEffect(() => {
     const message: MercadoPagoLinkMessage =
@@ -37,9 +48,7 @@ export default function LinkResult({
     }
 
     // Si nos abrieron como popup, cerrarnos solos después de un momento
-    const opened = window.opener !== null || window.name === MP_LINK_WINDOW_NAME;
-    setIsPopup(opened);
-    if (opened && success) {
+    if (getIsPopup() && success) {
       const timer = window.setTimeout(() => window.close(), 1500);
       return () => window.clearTimeout(timer);
     }

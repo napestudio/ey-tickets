@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 import { textSizeTokens } from "@/components/website/ui/lib/design-system/tokens";
 
-const inputVariants = cva("flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background", {
+const inputVariants = cva("flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background aria-invalid:border-red-500", {
   variants: {
     size: textSizeTokens,
   },

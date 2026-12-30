@@ -1,18 +1,18 @@
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import TycketTypeForm from "@/app/(dashboard)/dashboard/components/ticket-type-form/ticket-type-form";
 import { Button } from "@/components/ui/button";
-import { getEventById, getRemainingTicketsForEvent } from "@/lib/actions";
+import { getRemainingTicketsForEvent } from "@/lib/actions";
 import { isOrgAdmin } from "@/lib/permissions";
 import { getUserEventRole } from "@/lib/api/event-members";
+import { getEventHeader } from "@/lib/api/eventos";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { getSession } from "@/lib/auth/get-session";
 import { redirect } from "next/navigation";
-import { Evento } from "@/types/event";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Dashboard | Nuevo tipo de ticket",
+  title: "Dashboard | Nuevo tipo de entrada",
 };
 
 interface NewTicketTypePageProps {
@@ -23,29 +23,28 @@ export default async function NewTicketTypePage({
   params,
 }: NewTicketTypePageProps) {
   const { id } = await params;
-  const session = await getSession();
-  if (!session) return;
-  const evento = await getEventById(id);
+  // The guard and the header are cache()d (shared with the event layout).
+  const [session, evento] = await Promise.all([
+    requireEventPageAccess(id),
+    getEventHeader(id),
+  ]);
   if (!evento) return;
 
   const { role, id: userId } = session.user;
+  const needsMembership = !isOrgAdmin(role) && role !== "SUPERADMIN";
 
-  if (!isOrgAdmin(role) && role !== "SUPERADMIN") {
-    const membership = await getUserEventRole(userId, evento.id);
-    if (!membership) redirect("/dashboard/eventos");
-  }
-
-  const remainingTickets = await getRemainingTicketsForEvent(
-    evento.id,
-    evento?.producerId || ""
-  );
+  const [membership, remainingTickets] = await Promise.all([
+    needsMembership ? getUserEventRole(userId, evento.id) : null,
+    getRemainingTicketsForEvent(evento.id, evento?.producerId || ""),
+  ]);
+  if (needsMembership && !membership) redirect("/dashboard/eventos");
 
   const backHref = `/dashboard/evento/ticket-types/${id}`;
 
   return (
     <div className="space-y-6 pb-8">
       <DashboardHeader
-        title="Nuevo tipo de ticket"
+        title="Nuevo tipo de entrada"
         subtitle={`Evento: ${evento.title}`}
       />
       <div className="flex items-center gap-2">
@@ -57,7 +56,7 @@ export default async function NewTicketTypePage({
         </Button>
       </div>
       <TycketTypeForm
-        evento={evento as unknown as Evento}
+        evento={evento}
         remainingTickets={remainingTickets}
         redirectTo={backHref}
       />

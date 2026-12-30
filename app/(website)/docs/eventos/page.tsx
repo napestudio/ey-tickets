@@ -28,7 +28,7 @@ const GUIDES: { title: string; description: string; href: string; ready: boolean
   },
   {
     title: "Crear tipos de entrada",
-    description: "Definí los tipos de ticket que se pueden vender para un evento.",
+    description: "Definí los tipos de entrada que se pueden vender para un evento.",
     href: "/docs/eventos/tipos-de-entrada",
     ready: false,
   },

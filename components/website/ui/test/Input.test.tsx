@@ -6,8 +6,8 @@ import { Input } from "@/components/website/ui/Input";
 
 /**
  * Convención de tokens:
- * Los bloques "size" y "border" mapean 1:1 con los tokens en tokens.ts.
- * Al agregar un valor nuevo a textSizeTokens o borderStateTokens,
+ * El bloque "size" mapea 1:1 con textSizeTokens en tokens.ts.
+ * Al agregar un valor nuevo a textSizeTokens,
  * agregar la fila correspondiente al it.each del bloque correcto en el mismo commit.
  *
  * Ejemplo — agregar border="warning":
@@ -34,16 +34,13 @@ describe("Input", () => {
     expect(screen.getByRole("textbox")).toHaveAttribute("type", "email");
   });
 
-  // ─── Borders — borderStateTokens ────────────────────────────────────────
-  // Al agregar un valor nuevo a borderStateTokens, agregar una fila acá.
-  // (repetir también en Textarea.test.tsx)
+  // ─── Borde ──────────────────────────────────────────────────────────────
+  // El prop `border` (borderStateTokens) se quitó del primitivo en e0c3604:
+  // el borde es siempre el default. Para estado de error usar className.
 
-  it.each([
-    ["default", "border-input"],
-    ["error",   "border-red-500"],
-  ] as const)("border=%s aplica la clase correcta", (border, cls) => {
-    render(<Input border={border} />);
-    expect(screen.getByRole("textbox")).toHaveClass(cls);
+  it("aplica el borde por defecto", () => {
+    render(<Input />);
+    expect(screen.getByRole("textbox")).toHaveClass("border", "border-input");
   });
 
   // ─── Sizes — textSizeTokens ──────────────────────────────────────────────
@@ -101,7 +98,12 @@ describe("Input", () => {
   });
 
   it("acepta aria-invalid en estado de error", () => {
-    render(<Input border="error" aria-invalid="true" />);
+    render(<Input aria-invalid="true" />);
     expect(screen.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("el estado de error (aria-invalid) pinta el borde de rojo", () => {
+    render(<Input />);
+    expect(screen.getByRole("textbox")).toHaveClass("aria-invalid:border-red-500");
   });
 });

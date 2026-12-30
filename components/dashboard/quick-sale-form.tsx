@@ -1,5 +1,12 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+import {
+  type CommittedUnits,
+  maxUnitsPerSale,
+  remainingUnits,
+} from "@/lib/ticket-units";
+
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,7 +35,8 @@ type TicketTypeItem = {
   buyGet?: number | null;
 };
 
-type SoldTickets = Record<string, { count: number }>;
+/** Committed units per ticket type (getCommittedUnitsByEvent), not QRs. */
+type SoldTickets = CommittedUnits;
 
 type SaleResult = {
   ticketIds: string[];
@@ -39,18 +47,13 @@ function isPastEndDate(endDate: Date | string): boolean {
   return isBefore(new Date(endDate), new Date());
 }
 
+// Units are not divided by buyGet: the count is already in units (it showed
+// twice the real availability for 2x1 types).
 function computeMaxQty(
   ticket: TicketTypeItem,
   soldTickets?: SoldTickets,
 ): number {
-  const soldCount = soldTickets?.[ticket.id]?.count ?? 0;
-  const bGet = ticket.buyGet || 1;
-  const available = Math.max(0, Math.floor(ticket.quantity - soldCount / bGet));
-  const limit =
-    ticket.limitPerSale && ticket.limitPerSale > 0
-      ? ticket.limitPerSale
-      : available;
-  return Math.min(available, limit);
+  return maxUnitsPerSale(ticket, soldTickets, Number.POSITIVE_INFINITY);
 }
 
 export default function QuickSaleForm({
@@ -58,19 +61,17 @@ export default function QuickSaleForm({
   eventId,
   eventTitle,
   soldTickets,
-  cashPaymentMethodId,
 }: {
   tickets: TicketTypeItem[];
   eventId: string;
   eventTitle: string;
   soldTickets?: SoldTickets;
-  cashPaymentMethodId?: string;
 }) {
   const firstAvailable = tickets.find(
     (t) =>
       t.status !== "SOLDOUT" &&
       (t.endDate == null || !isPastEndDate(t.endDate)) &&
-      (soldTickets?.[t.id]?.count ?? 0) / (t.buyGet || 1) < t.quantity,
+      remainingUnits(t, soldTickets) > 0,
   );
   const [selectedTicketTypeId, setSelectedTicketTypeId] = useState<string>(
     firstAvailable?.id ?? "",
@@ -96,11 +97,15 @@ export default function QuickSaleForm({
         ticketTypeId: selectedTicketTypeId,
         quantity: parseInt(quantity),
         eventId,
-        paymentMethodId: cashPaymentMethodId,
       });
       setSaleResult(result);
-    } catch {
-      setError("Ocurrió un error al generar la venta. Intentá de nuevo.");
+    } catch (error) {
+      setError(
+        getActionErrorMessage(
+          error,
+          "Ocurrió un error al generar la venta. Intentá de nuevo.",
+        ),
+      );
     } finally {
       setIsLoading(false);
     }
@@ -253,10 +258,7 @@ export default function QuickSaleForm({
             </SelectTrigger>
             <SelectContent>
               {tickets.map((ticket) => {
-                const soldCount = soldTickets?.[ticket.id]?.count ?? 0;
-                const bGet = ticket.buyGet || 1;
-                const effectiveSold = soldCount / bGet;
-                const isSoldOut = ticket.quantity <= effectiveSold;
+                const isSoldOut = remainingUnits(ticket, soldTickets) <= 0;
 
                 return (
                   <SelectItem

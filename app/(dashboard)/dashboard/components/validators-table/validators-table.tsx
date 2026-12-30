@@ -32,11 +32,9 @@ import AlertRemove from "../alert-remove/alert-remove";
 
 function EditTokenDialog({
   token,
-  eventId,
   onUpdate,
 }: {
   token: ValidatorToken;
-  eventId: string;
   onUpdate: (
     id: string,
     data: { notes: string | null; isActive: boolean },
@@ -58,11 +56,10 @@ function EditTokenDialog({
   async function handleSave() {
     setSaving(true);
     try {
-      await updateValidatorToken(
-        token.id,
-        { notes: notes.trim() || null, isActive },
-        eventId,
-      );
+      await updateValidatorToken(token.id, {
+        notes: notes.trim() || null,
+        isActive,
+      });
       onUpdate(token.id, { notes: notes.trim() || null, isActive });
       toast({ title: "Token actualizado" });
       setOpen(false);
@@ -123,10 +120,8 @@ function EditTokenDialog({
 
 export default function ValidatorsTable({
   tokens: initialTokens,
-  eventId,
 }: {
   tokens: ValidatorToken[];
-  eventId: string;
 }) {
   const [tokens, setTokens] = useState<ValidatorToken[]>(initialTokens);
 
@@ -223,11 +218,7 @@ export default function ValidatorsTable({
                   >
                     <Copy className="h-4 w-4" />
                   </Button>
-                  <EditTokenDialog
-                    token={token}
-                    eventId={eventId}
-                    onUpdate={handleUpdate}
-                  />
+                  <EditTokenDialog token={token} onUpdate={handleUpdate} />
                   <AlertRemove
                     text="Esta acción no se puede revertir. El token de validación se eliminará permanentemente."
                     action={() => handleDelete(token.id)}

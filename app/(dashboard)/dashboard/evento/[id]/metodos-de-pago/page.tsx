@@ -1,11 +1,10 @@
 import Link from "next/link";
 
-import { getSession } from "@/lib/auth/get-session";
 import PaymentMethodsTab from "@/components/dashboard/event-details/payment-methods-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById } from "@/lib/actions";
-import { Evento } from "@/types/event";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
+import { getEventHeader } from "@/lib/api/eventos";
 import { ArrowLeft } from "lucide-react";
 
 export default async function MetodosDePagoPage({
@@ -14,12 +13,14 @@ export default async function MetodosDePagoPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [evento, session] = await Promise.all([
-    getEventById(id),
-    getSession(),
+  // The guard and the header are cache()d (shared with the event layout).
+  // PaymentMethodsTab loads the payment methods itself.
+  const [session, evento] = await Promise.all([
+    requireEventPageAccess(id),
+    getEventHeader(id),
   ]);
 
-  if (!evento || !session) return null;
+  if (!evento) return null;
 
   return (
     <div className="space-y-6">
@@ -33,10 +34,7 @@ export default async function MetodosDePagoPage({
           Volver al evento
         </Link>
       </Button>
-      <PaymentMethodsTab
-        evento={evento as unknown as Evento}
-        session={session}
-      />
+      <PaymentMethodsTab evento={evento} session={session} />
     </div>
   );
 }

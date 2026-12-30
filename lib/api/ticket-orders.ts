@@ -1,5 +1,6 @@
 import { TicketOrder } from "@prisma/client";
 import { prisma } from "../prisma";
+import { getEventHeader } from "./eventos";
 
 type TicketOrderType = {
   id?: string;
@@ -84,6 +85,27 @@ export async function getOrderTicketsByEvent(eventId: string) {
   });
 }
 
+/** Tickets issued per purchased unit: one per event date, doubled for 2x1. */
+export function ticketsPerUnit(ticketType: { dates: string | null; buyGet: number | null }): number {
+  let dates = 1;
+  try {
+    const parsed: unknown = ticketType.dates ? JSON.parse(ticketType.dates) : null;
+    if (Array.isArray(parsed) && parsed.length > 0) dates = parsed.length;
+  } catch {
+    dates = 1;
+  }
+  return dates * (ticketType.buyGet === 2 ? 2 : 1);
+}
+
+/**
+ * Cancels one issued ticket (QR) and gives back what it held:
+ * - its seat goes back to AVAILABLE;
+ * - Order.quantity is recomputed as the units that still have active tickets
+ *   (ceil(active / ticketsPerUnit)), so the ticket type gets the place back
+ *   (stock math sums Order.quantity of PAID orders);
+ * - a SOLDOUT ticket type with room again goes back to ACTIVE.
+ * Order.totalPrice is not touched (refunds are tracked in CanceledTicketOrder).
+ */
 export async function cancelTicketOrder(
   ticketOrderId: string,
   canceledById: string,
@@ -94,7 +116,7 @@ export async function cancelTicketOrder(
   return await prisma.$transaction(async (tx) => {
     const ticket = await tx.ticketOrder.findUnique({
       where: { id: ticketOrderId },
-      select: { id: true, status: true, orderId: true },
+      select: { id: true, status: true, orderId: true, seat: { select: { id: true } } },
     });
 
     if (!ticket) {
@@ -120,6 +142,47 @@ export async function cancelTicketOrder(
         canceledById,
       },
     });
+
+    if (ticket.seat) {
+      await tx.seat.update({
+        where: { id: ticket.seat.id },
+        data: { status: "AVAILABLE", ticketOrderId: null, heldUntil: null },
+      });
+    }
+
+    const order = await tx.order.findUnique({
+      where: { id: ticket.orderId },
+      select: {
+        quantity: true,
+        ticketTypeId: true,
+        ticketType: { select: { dates: true, buyGet: true, status: true, quantity: true } },
+      },
+    });
+    if (order) {
+      const activeTickets = await tx.ticketOrder.count({
+        where: { orderId: ticket.orderId, status: { not: "CANCELED" } },
+      });
+      const remainingUnits = Math.ceil(activeTickets / ticketsPerUnit(order.ticketType));
+      if (remainingUnits < order.quantity) {
+        await tx.order.update({
+          where: { id: ticket.orderId },
+          data: { quantity: remainingUnits },
+        });
+
+        if (order.ticketType.status === "SOLDOUT") {
+          const sold = await tx.order.aggregate({
+            _sum: { quantity: true },
+            where: { ticketTypeId: order.ticketTypeId, status: "PAID" },
+          });
+          if ((sold._sum.quantity ?? 0) < order.ticketType.quantity) {
+            await tx.ticketType.update({
+              where: { id: order.ticketTypeId },
+              data: { status: "ACTIVE" },
+            });
+          }
+        }
+      }
+    }
 
     return { success: true };
   });
@@ -176,7 +239,9 @@ export async function atomicValidateTicket(
 
 export async function atomicInvalidateTicket(
   ticketId: string,
-  sessionId: string
+  sessionId: string,
+  /** Event of the validator session: tickets of other events are rejected. */
+  eventId: string
 ): Promise<{ success: boolean }> {
   return await prisma.$transaction(async (tx) => {
     const ticket = await tx.ticketOrder.findUnique({
@@ -184,7 +249,7 @@ export async function atomicInvalidateTicket(
       select: { eventId: true, status: true },
     });
 
-    if (!ticket || ticket.status !== "VALIDATED") {
+    if (!ticket || ticket.eventId !== eventId || ticket.status !== "VALIDATED") {
       return { success: false };
     }
 
@@ -245,40 +310,6 @@ export async function getTicketOrdersByEventId(eventId: string) {
   });
 }
 
-export async function getUsedInvitesByProducer(
-  producerId: string,
-): Promise<number> {
-  const events = await prisma.event.findMany({
-    where: { producerId },
-    select: {
-      orders: {
-        where: {
-          isInvitation: true,
-        },
-        select: {
-          quantity: true,
-        },
-      },
-    },
-  });
-
-  const totalInvites = events
-    .flatMap((e) => e.orders)
-    .reduce((acc, order) => acc + order.quantity, 0);
-  return totalInvites;
-}
-
-export async function getMaxInvitesPerEvent(
-  producerId: string,
-): Promise<number> {
-  const config = await prisma.producerConfiguration.findUnique({
-    where: { producerId },
-    select: { maxInvitesPerEvent: true },
-  });
-
-  return config?.maxInvitesPerEvent ?? 0;
-}
-
 export async function getTicketOrderById(id: string) {
   return await prisma.ticketOrder.findUnique({
     where: { id },
@@ -302,36 +333,6 @@ export async function getTicketOrderById(id: string) {
       },
     },
   });
-}
-
-export async function getSoldTicketCountsByType(eventId: string) {
-  const grouped = await prisma.ticketOrder.groupBy({
-    by: ["ticketTypeId"],
-    where: { eventId },
-    _count: { id: true },
-  });
-
-  if (grouped.length === 0) return {};
-
-  const ticketTypeIds = grouped
-    .map((g) => g.ticketTypeId)
-    .filter((id): id is string => id !== null);
-
-  const ticketTypes = await prisma.ticketType.findMany({
-    where: { id: { in: ticketTypeIds } },
-    select: { id: true, title: true },
-  });
-
-  const titleMap = Object.fromEntries(ticketTypes.map((tt) => [tt.id, tt.title]));
-
-  return Object.fromEntries(
-    grouped
-      .filter((g): g is typeof g & { ticketTypeId: string } => g.ticketTypeId !== null)
-      .map((g) => [
-        g.ticketTypeId,
-        { id: g.ticketTypeId, title: titleMap[g.ticketTypeId] as string | undefined, count: g._count.id },
-      ]),
-  );
 }
 
 export async function getSoldTicketsPaginated(
@@ -390,7 +391,10 @@ export async function getSoldTicketsPaginated(
       : {}),
   };
 
-  const [rawTickets, total] = await Promise.all([
+  // Event and ticket types are the same for every row: load them once
+  // (getEventHeader is cache()d — free when the page/guard already loaded it)
+  // instead of one nested IN (...) query per relation per page.
+  const [rawRows, total, eventHeader, eventTicketTypes] = await Promise.all([
     prisma.ticketOrder.findMany({
       where,
       skip,
@@ -410,20 +414,47 @@ export async function getSoldTicketsPaginated(
         code: true,
         isInvitation: true,
         createdAt: true,
-        ticketType: { select: { title: true, dates: true } },
+        ticketTypeId: true,
         order: {
           select: {
             email: true,
             customizationToken: true,
             customizedAt: true,
-            event: { select: { title: true, venue: true, address: true } },
-            ticketType: { select: { title: true } },
+            ticketTypeId: true,
           },
         },
       },
     }),
     prisma.ticketOrder.count({ where }),
+    getEventHeader(eventId),
+    prisma.ticketType.findMany({
+      where: { eventId },
+      select: { id: true, title: true, dates: true },
+    }),
   ]);
+
+  const ticketTypesById = new Map(eventTicketTypes.map((tt) => [tt.id, tt]));
+  const event = {
+    title: eventHeader?.title ?? "",
+    venue: eventHeader?.venue ?? null,
+    address: eventHeader?.address ?? "",
+  };
+  // Same shape the nested selects used to return.
+  const rawTickets = rawRows.map(({ ticketTypeId, order, ...ticket }) => {
+    const ticketType = ticketTypeId ? ticketTypesById.get(ticketTypeId) : undefined;
+    const orderTicketType = ticketTypesById.get(order.ticketTypeId);
+    return {
+      ...ticket,
+      ticketType: ticketType ? { title: ticketType.title, dates: ticketType.dates } : null,
+      order: {
+        email: order.email,
+        customizationToken: order.customizationToken,
+        customizedAt: order.customizedAt,
+        event,
+        ticketType: { title: orderTicketType?.title ?? "" },
+      },
+    };
+  });
 
   const tickets = sessionValidationMap
     ? rawTickets.map((t) => ({

@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { SectorWithSeats } from "@/types/seat";
-import { Seat } from "@/types/seat";
+import type { PublicSeat, PublicSeatMap } from "@/types/seat";
 import { SeatMapSvg } from "./seat-map-svg";
 import { SeatMapLegend } from "./seat-map-legend";
 import { useSeatSelection } from "./use-seat-selection";
@@ -11,17 +10,16 @@ import { ZoomIn, ZoomOut, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface SeatMapProps {
-  sectors: SectorWithSeats[];
-  eventSlug: string;
+  map: PublicSeatMap;
   onSeatConfirmed?: (seatCode: string, ticketTypeId: string) => void;
 }
 
-export function SeatMap({ sectors, eventSlug, onSeatConfirmed }: SeatMapProps) {
+export function SeatMap({ map, onSeatConfirmed }: SeatMapProps) {
   const [zoom, setZoom] = useState(1);
   const { selectedSeat, isHolding, error, secondsLeft, selectSeat, releaseSelection } =
     useSeatSelection();
 
-  function handleSelectSeat(seat: Seat) {
+  function handleSelectSeat(seat: PublicSeat) {
     selectSeat(seat.id);
   }
 
@@ -30,9 +28,8 @@ export function SeatMap({ sectors, eventSlug, onSeatConfirmed }: SeatMapProps) {
     onSeatConfirmed?.(selectedSeat.seatCode, selectedSeat.ticketTypeId);
   }
 
-  const totalAvailable = sectors
-    .flatMap((s) => s.rows)
-    .flatMap((r) => r.seats)
+  const totalAvailable = map.elements
+    .flatMap((e) => e.seats)
     .filter((s) => s.status === "AVAILABLE").length;
 
   return (
@@ -76,14 +73,14 @@ export function SeatMap({ sectors, eventSlug, onSeatConfirmed }: SeatMapProps) {
 
       {/* SVG map */}
       <SeatMapSvg
-        sectors={sectors}
+        map={map}
         selectedSeatId={selectedSeat?.seatId ?? null}
         zoom={zoom}
         onSelectSeat={handleSelectSeat}
       />
 
       {/* Legend */}
-      <SeatMapLegend />
+      <SeatMapLegend sectors={map.sectors} />
 
       {/* Error */}
       {error && (

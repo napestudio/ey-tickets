@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
 interface AccionesTabProps {
-  evento: Evento;
+  evento: Pick<Evento, "id" | "discountCode">;
 }
 
 export default function AccionesTab({ evento }: AccionesTabProps) {

@@ -27,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Box from "./box";
 import { format } from "date-fns";
 import { Input } from "../ui/input";
@@ -101,31 +101,44 @@ export default function SoldTicketsTable({
 
   const totalPages = Math.ceil(total / itemsPerPage);
 
-  async function fetchPage(
-    page: number,
-    size: number,
-    search: string,
-    onlyInvitations: boolean,
-  ) {
-    setLoading(true);
-    try {
-      const result = await getSoldTicketsPaginatedAction(
-        eventId,
-        page,
-        size,
-        search || undefined,
-        onlyInvitations || undefined,
-        excludeInvitations || undefined,
-        excludeCanceled || undefined,
-        onlyCanceled || undefined,
-      );
-      setTickets(result.tickets);
-      setTotal(result.total);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const fetchPage = useCallback(
+    async (
+      page: number,
+      size: number,
+      search: string,
+      onlyInvitations: boolean,
+    ) => {
+      setLoading(true);
+      try {
+        const result = await getSoldTicketsPaginatedAction(
+          eventId,
+          page,
+          size,
+          search || undefined,
+          onlyInvitations || undefined,
+          excludeInvitations || undefined,
+          excludeCanceled || undefined,
+          onlyCanceled || undefined,
+        );
+        setTickets(result.tickets);
+        setTotal(result.total);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [eventId, excludeInvitations, excludeCanceled, onlyCanceled],
+  );
 
+  // Page size and invitation filter as of when the debounce timer fires: a
+  // change made during the 400ms window (which fetches on its own) must not be
+  // overwritten by a fetch with the values of the render that set the timer.
+  const latestFilters = useRef({ itemsPerPage, showOnlyInvitations });
+  useEffect(() => {
+    latestFilters.current = { itemsPerPage, showOnlyInvitations };
+  }, [itemsPerPage, showOnlyInvitations]);
+
+  // Debounced search: only typing triggers it (size/filter changes fetch
+  // immediately from their handlers).
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
@@ -133,10 +146,12 @@ export default function SoldTicketsTable({
     }
     const timer = setTimeout(() => {
       setCurrentPage(1);
-      fetchPage(1, itemsPerPage, searchQuery, showOnlyInvitations);
+      const { itemsPerPage: size, showOnlyInvitations: onlyInvitations } =
+        latestFilters.current;
+      fetchPage(1, size, searchQuery, onlyInvitations);
     }, 400);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, fetchPage]);
 
   const handlePageChange = async (page: number) => {
     setCurrentPage(page);

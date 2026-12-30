@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import {
   assignPaymentMethodsToEvent,
   deletePaymentMethod,
@@ -39,7 +41,7 @@ export default function AssignPaymentMethodButton({
       toast({
         variant: "destructive",
         title: "Error inesperado",
-        description: (error as Error).message || "No se pudo asignar",
+        description: getActionErrorMessage(error, "No se pudo asignar"),
       });
     }
   };

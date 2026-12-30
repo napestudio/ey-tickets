@@ -1,7 +1,8 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { EventVenue, Venue, VenueSector } from "@/types/venue";
 import {
   assignVenueToEventAction,
@@ -56,7 +57,6 @@ export function EventVenueSetup({
   venues,
   ticketTypes,
 }: EventVenueSetupProps) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   // ─── State 1: No venue assigned ───────────────────────────────────────────
@@ -79,11 +79,10 @@ export function EventVenueSetup({
       try {
         await assignVenueToEventAction(eventId, selectedVenueId);
         toast({ title: "Venue asignado correctamente." });
-        router.refresh();
       } catch (e) {
         toast({
           title: "Error al asignar venue",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -102,11 +101,10 @@ export function EventVenueSetup({
           }));
         await updateEventSectorMappingsAction(eventVenue.id, eventId, pairs);
         toast({ title: "Mapeo de sectores guardado." });
-        router.refresh();
       } catch (e) {
         toast({
           title: "Error al guardar mapeo",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -122,11 +120,10 @@ export function EventVenueSetup({
           title: `${result.created} asientos generados correctamente.`,
         });
         refreshProducerStockSummary();
-        router.refresh();
       } catch (e) {
         toast({
           title: "Error al generar asientos",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -140,11 +137,10 @@ export function EventVenueSetup({
         const result = await regenerateSeatsAction(eventVenue.id, eventId);
         toast({ title: `${result.created} asientos regenerados.` });
         refreshProducerStockSummary();
-        router.refresh();
       } catch (e) {
         toast({
           title: "Error al regenerar asientos",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -157,11 +153,10 @@ export function EventVenueSetup({
       try {
         await removeVenueFromEventAction(eventVenue.id, eventId);
         toast({ title: "Venue desvinculado del evento." });
-        router.refresh();
       } catch (e) {
         toast({
           title: "Error al desvincular venue",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }

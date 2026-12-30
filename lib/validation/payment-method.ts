@@ -39,15 +39,15 @@ export const pointOfSaleInputSchema = z.object(pointOfSaleFields);
 
 export type PointOfSaleInput = z.input<typeof pointOfSaleInputSchema>;
 
-/** Alta/edición de métodos DIGITAL (token manual), TRANSFER y CASH. */
+/**
+ * Edición de métodos DIGITAL (nombre, habilitado, comisión — la cuenta se
+ * vincula solo por OAuth), y alta/edición de TRANSFER y CASH.
+ */
 export const paymentMethodInputSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("CASH"), ...pointOfSaleFields }),
   z.object({
     type: z.literal("DIGITAL"),
     name: paymentMethodNameSchema,
-    // Token manual legacy: solo se acepta mientras OAuth no está configurado.
-    // En edición, vacío = mantener el token actual.
-    apiKey: optionalText(500),
     enabled: z.boolean().default(true),
     commissionPercentage: commissionPercentageSchema,
   }),

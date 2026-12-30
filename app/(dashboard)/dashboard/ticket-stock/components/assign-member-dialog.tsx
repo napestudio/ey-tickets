@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -101,7 +103,7 @@ export default function AssignMemberDialog({
           variant: "destructive",
           title: "Error",
           description:
-            err instanceof Error ? err.message : "No se pudo guardar la asignación.",
+            getActionErrorMessage(err, "No se pudo guardar la asignación."),
         });
       }
     });

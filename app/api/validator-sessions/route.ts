@@ -32,6 +32,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Token inválido" }, { status: 401 });
   }
 
+  if (!validatorToken.isActive) {
+    return NextResponse.json({ error: "Token desactivado" }, { status: 401 });
+  }
+
   if (validatorToken.endDate && validatorToken.endDate < new Date()) {
     return NextResponse.json({ error: "Token expirado" }, { status: 401 });
   }

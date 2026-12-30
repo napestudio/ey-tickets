@@ -3,11 +3,13 @@ import * as Eventos from "./eventos";
 import * as Orders from "./orders";
 import * as Seats from "./seats";
 import * as TicketOrders from "./ticket-orders";
+import { markSoldOutIfFull, paymentWindowStart } from "./ticket-availability";
 import {
   sendTicketConfirmationEmail,
   type QrTicketEmailData,
 } from "@/emails/send";
 import type { DatesType, TicketOrderType } from "@/types/tickets";
+import type { OrderStatus } from "@prisma/client";
 
 /**
  * Marcado de órdenes como pagadas + emisión de entradas.
@@ -60,31 +62,50 @@ export async function issueTickets(tickets: TicketOrderType[]) {
   const created = await TicketOrders.createTicketOrder(tickets);
   if (created.length === 0) return created;
 
-  await sendTicketConfirmation(created);
+  // The tickets already exist: a failed email (typo in the address, provider
+  // down) must not report the sale as failed — the box office would sell
+  // again, and the webhook would answer 500 for an order already PAID.
+  try {
+    await sendTicketConfirmation(created);
+  } catch (error) {
+    console.error(
+      `[email] No se pudo enviar el mail de las entradas de la orden ${created[0].orderId}`,
+      error,
+    );
+  }
 
   const ticketTypeId = created[0].ticketTypeId;
-  const capacity = created[0].ticketType?.quantity;
-  if (ticketTypeId && capacity !== undefined) {
-    const stats = await Eventos.getStats({ ticketTypeId });
-    if (stats.totalSold >= capacity) {
-      await prisma.ticketType.update({
-        where: { id: ticketTypeId },
-        data: { status: "SOLDOUT" },
-      });
-    }
-  }
+  if (ticketTypeId) await markSoldOutIfFull(ticketTypeId);
   return created;
 }
 
 /**
- * Pasa la orden a PAID (si estaba PENDING o AWAITING_TRANSFER) y emite las
- * entradas. Idempotente: si la orden ya fue procesada, no hace nada.
+ * Pasa la orden a PAID (si estaba PENDING o AWAITING_TRANSFER; con un pago de
+ * MercadoPago verificado, también si ya había vencido) y emite las entradas.
+ * Idempotente: si la orden ya fue procesada, no hace nada.
  */
 export async function markOrderAsPaid(orderId: string, mpData?: MpPaymentData) {
+  // Its units were reserved while PENDING inside the payment window, and while
+  // AWAITING_TRANSFER. An order paid after the window lost that reservation:
+  // it is issued anyway (decision 2026-12-30: never charge without issuing)
+  // and logged below if the ticket type ends up over its quantity. That
+  // includes an order the buyer's countdown already marked EXPIRED, when the
+  // webhook brings a verified approved payment (mpData).
+  const before = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { status: true, createdAt: true },
+  });
+  const paidAfterWindow =
+    before?.status === "EXPIRED" ||
+    (before?.status === "PENDING" && before.createdAt <= paymentWindowStart());
+  const payableStatuses: OrderStatus[] = mpData
+    ? ["PENDING", "AWAITING_TRANSFER", "EXPIRED"]
+    : ["PENDING", "AWAITING_TRANSFER"];
+
   // Check-and-update atómico: evita entradas duplicadas por reintentos del
   // webhook o doble click en "confirmar transferencia".
   const updated = await prisma.order.updateMany({
-    where: { id: orderId, status: { in: ["PENDING", "AWAITING_TRANSFER"] } },
+    where: { id: orderId, status: { in: payableStatuses } },
     data: {
       status: "PAID",
       ...(mpData && {
@@ -128,8 +149,37 @@ export async function markOrderAsPaid(orderId: string, mpData?: MpPaymentData) {
 
   const created = await issueTickets(ticketsData);
 
-  // Compra con asiento: marcar el asiento vendido y vincularlo a la primera entrada
+  // Compra con asiento: marcar el asiento vendido y vincularlo a la primera
+  // entrada. Si se pagó tarde, el hold pudo haber vencido: las entradas ya se
+  // emitieron, así que se loguea en vez de cortar (el webhook reintentaría).
   if (order.seatId && created.length > 0) {
-    await Seats.sellSeat(order.seatId, created[0].id);
+    try {
+      await Seats.sellSeat(order.seatId, created[0].id);
+    } catch (error) {
+      console.error(`[stock] No se pudo marcar vendido el asiento de la orden ${orderId}`, error);
+    }
+  }
+
+  if (paidAfterWindow) await warnIfOversold(orderId, order.ticketTypeId);
+}
+
+async function warnIfOversold(orderId: string, ticketTypeId: string) {
+  const [ticketType, paid] = await Promise.all([
+    prisma.ticketType.findUnique({
+      where: { id: ticketTypeId },
+      select: { quantity: true, title: true, eventId: true },
+    }),
+    prisma.order.aggregate({
+      _sum: { quantity: true },
+      where: { ticketTypeId, status: "PAID" },
+    }),
+  ]);
+  const paidUnits = paid._sum.quantity ?? 0;
+  if (ticketType && paidUnits > ticketType.quantity) {
+    console.warn(
+      `[stock] Sobreventa por pago tardío: la orden ${orderId} se pagó después de ` +
+        `su ventana y "${ticketType.title}" (evento ${ticketType.eventId}) quedó en ` +
+        `${paidUnits}/${ticketType.quantity} unidades pagas.`,
+    );
   }
 }

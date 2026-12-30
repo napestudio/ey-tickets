@@ -45,13 +45,13 @@ export default function UpdateTicketTypeStatus({
           <AlertDialogDescription>
             {method === "DELETED" && (
               <>
-                Esto elimina el tipo de ticket y toda la información asociada.
+                Esto elimina el tipo de entrada y toda la información asociada.
                 Esta acción no se puede revertir.
               </>
             )}
             {method === "INACTIVE" && (
               <>
-                Esto desactiva el tipo de ticket para su venta, los clientes
+                Esto desactiva el tipo de entrada para su venta, los clientes
                 pueden seguir viendolo pero no podrán seleccionarlo.
                 <br />
                 Esta acción se puede revertir en cualquier momento.
@@ -59,7 +59,7 @@ export default function UpdateTicketTypeStatus({
             )}
             {method === "ACTIVE" && (
               <>
-                Esto volverá a activar el tipo de ticket para su venta, los
+                Esto volverá a activar el tipo de entrada para su venta, los
                 clientes podrán volver a comprarlos.
                 <br />
                 Esta acción se puede revertir en cualquier momento.

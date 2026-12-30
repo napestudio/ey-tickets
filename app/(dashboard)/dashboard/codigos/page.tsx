@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 
-import { getDiscountCodeByUserId } from "@/lib/api/descuento-code";
+import { getDiscountCodesByProducer } from "@/lib/api/descuento-code";
 import { Plus } from "lucide-react";
 import { getSession } from "@/lib/auth/get-session";
 import Link from "next/link";
@@ -11,8 +11,9 @@ import CodeCard from "../components/code-card/code-card";
 export default async function Codes() {
   const session = await getSession();
   if (!session) return;
-  const id = session.user.id;
-  const discountCode = await getDiscountCodeByUserId(id);
+  const producerId = session.user.producerId;
+  if (!producerId) return;
+  const discountCode = await getDiscountCodesByProducer(producerId);
 
   return (
     <>

@@ -50,7 +50,7 @@ export default function CodeCard({
             </CardDescription>
             <CardDescription>
               Evento:{" "}
-              <span className="font-bold">{discountCode.event.title}</span>
+              <span className="font-bold">{discountCode.event?.title ?? "—"}</span>
             </CardDescription>
             {/* <CardDescription>
               Expira: {format(discountCode.expiresAt, "dd/MM/yyyy")}

@@ -41,6 +41,8 @@ interface DashboardNavProps {
   session: Session;
   producerName: string | null;
   producerImage: string | null;
+  /** null = no producer (e.g. SUPERADMIN): the stock widget is not rendered. */
+  initialStockAvailable: number | null;
   items: NavItem[];
 }
 
@@ -49,6 +51,7 @@ export default function SideBar({
   session,
   producerName,
   producerImage,
+  initialStockAvailable,
 }: DashboardNavProps) {
   const path = usePathname();
 
@@ -155,9 +158,11 @@ export default function SideBar({
       </div>
 
       <div className="flex flex-col gap-5 px-4">
-        <div>
-          <ProducerStockWidget />
-        </div>
+        {initialStockAvailable !== null && (
+          <div>
+            <ProducerStockWidget initialAvailable={initialStockAvailable} />
+          </div>
+        )}
         <div className="flex items-center gap-2 px-4">
           <Avatar className="h-9 w-9 shrink-0">
             <AvatarImage

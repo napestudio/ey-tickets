@@ -75,7 +75,11 @@ export interface RouteRule {
 }
 
 export const DASHBOARD_ROUTE_RULES: RouteRule[] = [
-  // Configuración — sub-rutas antes que la raíz
+  // Configuración — sub-rutas antes que la raíz. Usuarios y métodos de pago
+  // también van acá: antes estaban debajo de la regla genérica de
+  // configuración y nunca matcheaban (un SELLER podía abrirlas).
+  { pattern: /^\/dashboard\/configuracion\/usuarios(\/.*)?$/, requires: "users:view" },
+  { pattern: /^\/dashboard\/configuracion\/metodos-de-pago(\/.*)?$/, requires: "payment-methods:view" },
   { pattern: /^\/dashboard\/configuracion\/productora(\/.*)?$/, requires: "settings:producer" },
   { pattern: /^\/dashboard\/configuracion\/mercado-pago(\/.*)?$/, requires: "settings:mercadopago" },
   { pattern: /^\/dashboard\/configuracion(\/.*)?$/, requires: "settings:view" },
@@ -83,16 +87,17 @@ export const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   { pattern: /^\/dashboard\/nuevo-evento$/, requires: "events:create" },
   // Sub-rutas de evento — específicas antes que la raíz del evento
   { pattern: /^\/dashboard\/evento\/[^/]+\/editar(\/.*)?$/, requires: "events:edit" },
+  { pattern: /^\/dashboard\/evento\/[^/]+\/detalles(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/mapa(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/vender-entrada(\/.*)?$/, requires: "events:sell" },
+  // Confirming a transfer issues tickets: not for SELLER (same rule as the actions).
+  { pattern: /^\/dashboard\/evento\/[^/]+\/transferencias(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/validadores(\/.*)?$/, requires: "events:validators" },
   { pattern: /^\/dashboard\/evento(\/.*)?$/, requires: "events:view" },
   // Listado de eventos
   { pattern: /^\/dashboard\/eventos(\/.*)?$/, requires: "events:view" },
   // Secciones de gestión
-  { pattern: /^\/dashboard\/configuracion\/usuarios(\/.*)?$/, requires: "users:view" },
   { pattern: /^\/dashboard\/ticket-stock(\/.*)?$/, requires: "ticket-stock:view" },
-  { pattern: /^\/dashboard\/configuracion\/metodos-de-pago(\/.*)?$/, requires: "payment-methods:view" },
   { pattern: /^\/dashboard\/reportes(\/.*)?$/, requires: "reports:view" },
   { pattern: /^\/dashboard\/codigos(\/.*)?$/, requires: "discount-codes:view" },
   { pattern: /^\/dashboard\/nuevo-codigo(\/.*)?$/, requires: "discount-codes:view" },

@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import { AppRole } from "@/types/user";
 import {
   can as _can,
@@ -85,6 +86,6 @@ export function assertEventBelongsToProducer(
 ): void {
   if (user.role === "SUPERADMIN") return;
   if (user.producerId !== eventProducerId) {
-    throw new Error("No tenés acceso a este evento");
+    throw new UserError("No tenés acceso a este evento");
   }
 }

@@ -2,27 +2,27 @@ import BuyTicketForm from "@/components/dashboard/buy-ticket-form";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
 
-import { getSingleEventById, getSoldTicketsByType } from "@/lib/actions";
-import { getCashPaymentMethodIdByEvent } from "@/lib/api/payment-methods";
+import { getCommittedUnitsByEvent } from "@/lib/api/ticket-availability";
+import { getEventForSale } from "@/lib/api/eventos";
 import { DiscountCode } from "@/types/discount-code";
 import { ArrowLeft, Ticket } from "lucide-react";
 import Link from "next/link";
 import React from "react";
 
 async function getEventData(id: string) {
-  const evento = await getSingleEventById(id);
+  // Both loaders only need the event id from the URL: run them together. The
+  // cash payment method is resolved by createCashOrder on the server.
+  const [evento, soldTickets] = await Promise.all([
+    getEventForSale(id),
+    // Units paid, awaiting transfer or in an open checkout (not sellable).
+    getCommittedUnitsByEvent(id),
+  ]);
   if (!evento) return;
   const serviceCharge = evento.producer?.configuration?.serviceCharge || 0;
-
-  const [soldTickets, cashPaymentMethodId] = await Promise.all([
-    getSoldTicketsByType(evento.id),
-    getCashPaymentMethodIdByEvent(id),
-  ]);
   return {
     evento,
     serviceCharge,
     soldTickets,
-    cashPaymentMethodId,
   };
 }
 
@@ -36,7 +36,7 @@ export default async function NewCashTicketPage({
   if (!eventData) {
     return <p>Evento no encontrado.</p>;
   }
-  const { evento, serviceCharge, soldTickets, cashPaymentMethodId } = eventData;
+  const { evento, serviceCharge, soldTickets } = eventData;
   return (
     <>
       <div className="space-y-6 pb-8">
@@ -73,7 +73,6 @@ export default async function NewCashTicketPage({
                 : undefined
             }
             serviceCharge={serviceCharge || undefined}
-            cashPaymentMethodId={cashPaymentMethodId ?? undefined}
           />
         </div>
       </div>

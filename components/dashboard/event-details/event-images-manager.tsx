@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { FileUploader } from "@/app/(dashboard)/dashboard/components/file-uploader/file-uploader";
 import { uploadImage, deleteImage } from "@/lib/image-actions";
 import { updateEvent } from "@/lib/actions";
@@ -130,10 +131,12 @@ function MainImageSection({
       ) : (
         <div className="relative w-full h-64 rounded-md overflow-hidden bg-neutral-100 border group">
           {imageUrl ? (
-            <img
+            <Image
               src={imageUrl}
               alt={eventTitle}
-              className="object-contain w-full h-full"
+              fill
+              sizes="(max-width: 768px) 100vw, 768px"
+              className="object-contain"
             />
           ) : (
             <div className="flex items-center justify-center w-full h-full text-sm text-muted-foreground">
@@ -289,10 +292,12 @@ function ThumbnailSection({
       ) : (
         <div className="relative w-48 h-48 rounded-md overflow-hidden bg-neutral-100 border group">
           {imageUrl ? (
-            <img
+            <Image
               src={imageUrl}
               alt={eventTitle}
-              className="object-cover w-full h-full"
+              fill
+              sizes="192px"
+              className="object-cover"
             />
           ) : (
             <div className="flex items-center justify-center w-full h-full text-sm text-muted-foreground text-center px-2">

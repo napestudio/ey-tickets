@@ -4,8 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatPrice } from "@/lib/utils";
 import {
-  TicketPackagePaymentStatus,
-  TicketPackageStatus,
+  StockPackagePaymentStatus,
+  StockPackageStatus,
 } from "@/types/ticket-stock";
 
 interface PackageRow {
@@ -13,8 +13,8 @@ interface PackageRow {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
-  status: TicketPackageStatus;
-  paymentStatus: TicketPackagePaymentStatus;
+  status: StockPackageStatus;
+  paymentStatus: StockPackagePaymentStatus;
   purchasedAt: Date;
   notes: string | null;
 }
@@ -33,7 +33,7 @@ const STATUS_MAP: Record<
 };
 
 const PAYMENT_STATUS_MAP: Record<
-  TicketPackagePaymentStatus,
+  StockPackagePaymentStatus,
   {
     label: string;
     variant: "default" | "secondary" | "destructive" | "outline";

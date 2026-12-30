@@ -1,7 +1,8 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
-import Link from "next/link";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -62,7 +63,6 @@ const paymentMethodSchema = z.object({
     required_error: "Seleccioná un método de pago",
   }),
   accountName: z.string().min(1, "Este campo es obligatorio"),
-  apiKey: z.string().optional(),
   cbu: z.string().optional(),
   alias: z.string().optional(),
   transferEmail: z
@@ -114,8 +114,6 @@ export function EditPaymentMethodDialog({
     defaultValues: {
       type: paymentMethod.type,
       accountName: paymentMethod.name || "",
-      // El token nunca viaja al cliente: vacío = mantener el actual
-      apiKey: "",
       cbu: paymentMethod.cbu || "",
       alias: paymentMethod.alias || "",
       transferEmail: paymentMethod.transferEmail || "",
@@ -152,7 +150,7 @@ export function EditPaymentMethodDialog({
       toast({
         variant: "destructive",
         title: "No se pudo desvincular la cuenta",
-        description: (error as Error).message,
+        description: getActionErrorMessage(error, "Intentá de nuevo."),
       });
     } finally {
       setIsUnlinking(false);
@@ -173,7 +171,6 @@ export function EditPaymentMethodDialog({
         return {
           type: "DIGITAL",
           name: data.accountName,
-          apiKey: data.apiKey,
           enabled: data.enabled,
           commissionPercentage,
         };
@@ -202,7 +199,7 @@ export function EditPaymentMethodDialog({
       toast({
         variant: "destructive",
         title: "Error actualizando método de pago",
-        description: (error as Error).message,
+        description: getActionErrorMessage(error, "Intentá de nuevo."),
       });
     } finally {
       setIsSubmitting(false);
@@ -321,6 +318,13 @@ export function EditPaymentMethodDialog({
                             eventos asignados.
                           </p>
                         )}
+                        {!linkedAccount && oauthEnabled === false && (
+                          <p className="text-xs text-muted-foreground">
+                            La vinculación con MercadoPago todavía no está
+                            disponible, así que este método no se puede usar
+                            para cobrar por ahora.
+                          </p>
+                        )}
                         {oauthEnabled === true && (
                           <div className="flex flex-wrap items-start gap-2">
                             <ConnectMercadoPagoButton
@@ -347,39 +351,6 @@ export function EditPaymentMethodDialog({
                           </div>
                         )}
                       </div>
-                    )}
-
-                    {selectedMethod === "DIGITAL" && oauthEnabled === false && !linkedAccount && (
-                      <FormField
-                        control={form.control}
-                        name="apiKey"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Access Token MercadoPago</FormLabel>
-                            <FormControl>
-                              <Input
-                                type="password"
-                                autoComplete="off"
-                                placeholder={
-                                  paymentMethod.hasManualToken
-                                    ? "Token cargado — dejá vacío para mantenerlo"
-                                    : "Ingresa el Access Token de MercadoPago"
-                                }
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormDescription>
-                              <Link
-                                target="_blank"
-                                href="https://www.mercadopago.com.ar/developers/es/docs/security/oauth/creation"
-                              >
-                                Cómo creo un AccessToken
-                              </Link>
-                            </FormDescription>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
                     )}
 
                     {selectedMethod === "TRANSFER" && (

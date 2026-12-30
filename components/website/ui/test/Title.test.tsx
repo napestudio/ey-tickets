@@ -26,44 +26,25 @@ describe("Title", () => {
     expect(screen.getByRole("heading", { level })).toBeInTheDocument();
   });
 
-  // ─── Sizes — titleSizeTokens ─────────────────────────────────────────────
-  // Al agregar un valor nuevo a titleSizeTokens, agregar una fila acá.
+  // ─── Tamaño según el nivel ───────────────────────────────────────────────
+  // Title ya no tiene props de tamaño, color ni peso (e0c3604): el tamaño sale
+  // del nivel del heading y el color/peso se pasan por className.
 
   it.each([
-    ["xs", "text-sm"],
-    ["sm", "text-base"],
-    ["md", "text-xl"],
-    ["lg", "text-4xl"],
-    ["xl", "text-8xl"],
-  ] as const)("size=%s aplica la clase correcta", (size, cls) => {
-    render(<Title size={size}>Título</Title>);
+    ["h1", "text-5xl"],
+    ["h2", "text-4xl"],
+    ["h3", "text-3xl"],
+    ["h4", "text-2xl"],
+    ["h5", "text-xl"],
+    ["h6", "text-base"],
+  ] as const)("as=%s aplica el tamaño de ese nivel", (as, cls) => {
+    render(<Title as={as}>Título</Title>);
     expect(screen.getByRole("heading")).toHaveClass(cls);
   });
 
-  // ─── Colors — colorTokens ────────────────────────────────────────────────
-  // Al agregar un valor nuevo a colorTokens, agregar una fila acá.
-  // (repetir también en RichText.test.tsx y Paragraph.test.tsx)
-
-  it.each([
-    ["white",  "text-white"],
-    ["muted",  "text-white/60"],
-    ["accent", "text-brand-400"],
-    ["black",  "text-black"],
-  ] as const)("color=%s aplica la clase correcta", (color, cls) => {
-    render(<Title color={color}>Título</Title>);
-    expect(screen.getByRole("heading")).toHaveClass(cls);
-  });
-
-  // ─── Weights — weightTokens ──────────────────────────────────────────────
-  // Al agregar un valor nuevo a weightTokens, agregar una fila acá.
-  // (repetir también en RichText.test.tsx y Paragraph.test.tsx)
-
-  it.each([
-    ["normal", "font-normal"],
-    ["bold",   "font-bold"],
-  ] as const)("weight=%s aplica la clase correcta", (weight, cls) => {
-    render(<Title weight={weight}>Título</Title>);
-    expect(screen.getByRole("heading")).toHaveClass(cls);
+  it("h2 por defecto usa text-4xl", () => {
+    render(<Title>Título</Title>);
+    expect(screen.getByRole("heading")).toHaveClass("text-4xl");
   });
 
   // ─── className extra ─────────────────────────────────────────────────────

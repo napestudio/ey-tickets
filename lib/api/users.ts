@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "../prisma";
 import { generateVerificationToken } from "../tokens";
-import { OrganizationRole } from "@prisma/client";
+import { OrganizationRole, Prisma } from "@prisma/client";
 
 export async function getAllUsers() {
   return await prisma.user.findMany();
@@ -12,6 +12,7 @@ export async function getUsersByProducerId(producerId: string) {
     where: {
       producerMember: { producerId },
     },
+    omit: { password: true },
     include: {
       configuration: true,
       producerMember: true,
@@ -21,12 +22,13 @@ export async function getUsersByProducerId(producerId: string) {
 
 export async function getUsersByProducerAndRole(
   producerId: string,
-  role: string
+  role: OrganizationRole
 ) {
   return await prisma.user.findMany({
     where: {
-      producerMember: { producerId, role: role as any },
+      producerMember: { producerId, role },
     },
+    omit: { password: true },
     include: { producerMember: true },
   });
 }
@@ -44,7 +46,7 @@ export async function getUserById(userId: string) {
   });
 }
 
-export async function updateUser(data: Record<string, unknown>, email: string) {
+export async function updateUser(data: Prisma.UserUpdateInput, email: string) {
   const { id } = await getUserByEmail(email);
   return await prisma.user.update({
     where: { id },
@@ -75,8 +77,8 @@ export async function getUserByEmailForRegister(email: string) {
   });
 }
 
-export async function createUser(data: Record<string, unknown>) {
-  const createdUser = await prisma.user.create({ data: data as any });
+export async function createUser(data: Prisma.UserCreateInput) {
+  const createdUser = await prisma.user.create({ data });
   await prisma.userConfiguration.create({
     data: { userId: createdUser.id },
   });

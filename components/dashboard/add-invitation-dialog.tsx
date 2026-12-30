@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -46,7 +48,7 @@ type InvitationForm = z.infer<typeof invitationSchema>;
 
 interface AddInvitationMethodDialogProps {
   children: React.ReactNode;
-  evento?: Evento;
+  evento?: Pick<Evento, "id" | "title" | "ticketTypes">;
   soldTickets?: Record<
     string,
     {
@@ -143,9 +145,7 @@ export function AddInvitationDialog({
       toast({
         title: "Error",
         description:
-          error instanceof Error
-            ? error.message
-            : "No se pudo crear la invitación.",
+          getActionErrorMessage(error, "No se pudo crear la invitación."),
         variant: "destructive",
       });
     } finally {

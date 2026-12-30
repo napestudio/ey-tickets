@@ -1,4 +1,6 @@
 "use client";
+
+import { getActionErrorMessage } from "@/lib/user-error";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -75,7 +77,8 @@ export default function EditTycketTypeForm({
   stockMovements,
   maxAddable,
 }: {
-  evento: Evento;
+  // `dates` is nullable in the DB (Event.dates String?).
+  evento: Pick<Evento, "saleEndDate"> & { dates: string | null };
   ticket: TicketType;
   eventId: string;
   soldCount: number;
@@ -103,7 +106,7 @@ export default function EditTycketTypeForm({
   const { toast } = useToast();
   const router = useRouter();
   const backHref = `/dashboard/evento/ticket-types/${eventId}`;
-  const parsedEventDates = JSON.parse(evento.dates as string);
+  const parsedEventDates = JSON.parse(evento.dates ?? "[]");
   const isSingleDate = parsedEventDates.length === 1;
   const parsedTicketDates = JSON.parse(ticket.dates as string);
   const datesValue = parsedTicketDates.map((date: DatesType) => date.date);
@@ -158,14 +161,14 @@ export default function EditTycketTypeForm({
     try {
       await updateTicketType(data, ticket.id as string);
       refreshProducerStockSummary();
-      toast({ title: "Tipo de ticket eliminado!" });
+      toast({ title: "Tipo de entrada eliminado!" });
       router.push(backHref);
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Error al eliminar el tipo de ticket",
+        title: "Error al eliminar el tipo de entrada",
         description:
-          error instanceof Error ? error.message : "Error inesperado.",
+          getActionErrorMessage(error, "Error inesperado."),
       });
     } finally {
       setIsLoading(false);
@@ -182,14 +185,15 @@ export default function EditTycketTypeForm({
       setStockDialogOpen(false);
       setStockAmount(0);
       setStockReason("");
-      router.refresh();
+      // adjustTicketStock already revalidates this page; router.refresh()
+      // here re-rendered the whole tree a second time.
       refreshProducerStockSummary();
     } catch (error) {
       toast({
         variant: "destructive",
         title: "Error al ajustar el stock",
         description:
-          error instanceof Error ? error.message : "Error inesperado.",
+          getActionErrorMessage(error, "Error inesperado."),
       });
     } finally {
       setIsAdjusting(false);
@@ -225,14 +229,14 @@ export default function EditTycketTypeForm({
     };
     try {
       await updateTicketType(data, ticket.id as string);
-      toast({ title: "Tipo de ticket editado!" });
+      toast({ title: "Tipo de entrada editado!" });
       router.push(backHref);
     } catch (error) {
       toast({
         variant: "destructive",
-        title: "Error al editar el tipo de ticket",
+        title: "Error al editar el tipo de entrada",
         description:
-          error instanceof Error ? error.message : "Error inesperado.",
+          getActionErrorMessage(error, "Error inesperado."),
       });
     } finally {
       setIsLoading(false);
@@ -388,7 +392,7 @@ export default function EditTycketTypeForm({
           <DialogHeader>
             <DialogTitle>Historial de movimientos</DialogTitle>
             <DialogDescription>
-              Todos los ajustes de stock para este tipo de ticket.
+              Todos los ajustes de stock para este tipo de entrada.
             </DialogDescription>
           </DialogHeader>
           <StockMovementLog movements={stockMovements} />
@@ -836,7 +840,7 @@ export default function EditTycketTypeForm({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Eliminar</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Eliminar tipo de ticket?
+                    Eliminar tipo de entrada?
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter className="flex gap-4 items-center">
