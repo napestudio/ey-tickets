@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import {prisma} from "../prisma";
 import { getStats } from "./eventos";
 import { checkoutEventPaymentsWhere } from "./mercadopago-accounts";
@@ -10,7 +11,7 @@ export type BuyerData = {
   phone: string;
 };
 
-export async function createOrder(data: any) {
+export async function createOrder(data: Prisma.OrderUncheckedCreateInput) {
   return await prisma.order.create({
     data,
     include: {
@@ -129,7 +130,7 @@ export async function expirePendingOrder(orderId: string) {
   });
 }
 
-export async function createInvitationOrder(data: any) {
+export async function createInvitationOrder(data: Prisma.OrderUncheckedCreateInput) {
   return await prisma.order.create({
     data,
     include: {

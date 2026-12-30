@@ -26,29 +26,15 @@ import { createCashOrder, CreateOrderType } from "@/lib/actions";
 import { datesFormater, formatPrice } from "@/lib/utils";
 import { Input } from "../ui/input";
 import { DiscountCode } from "@/types/discount-code";
+import type { getEventForSale } from "@/lib/api/eventos";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "../ui/use-toast";
 import { isAfter, isBefore } from "date-fns";
 
-export type TicketType = {
-  id: string;
-  title: string;
-  date: Date | null;
-  time: string | null;
-  price: number;
-  eventId: string;
-  status: string;
-  type: string;
-  startDate: Date | null;
-  endDate: Date;
-  quantity: number;
-  limitPerSale?: number | null;
-  position: number;
-  dates: { id: number; date: string }[];
-  createdAt: Date;
-  updatedAt: Date;
-  buyGet?: number;
-};
+/** Ticket types as loaded by getEventForSale (prices as numbers, dates as JSON string). */
+export type TicketType = NonNullable<
+  Awaited<ReturnType<typeof getEventForSale>>
+>["ticketTypes"][number];
 
 const FormSchema = z
   .object({
@@ -88,7 +74,7 @@ export default function BuyTicketForm({
   soldTickets,
   cashPaymentMethodId,
 }: {
-  tickets: any;
+  tickets: TicketType[];
   eventId: string;
   discountCode?: Partial<DiscountCode>[];
   serviceCharge?: number;
@@ -230,7 +216,7 @@ export default function BuyTicketForm({
 
   useEffect(() => {
     const selectedTicket = tickets.find(
-      (ticket: any) => ticket.id === form.getValues().ticketType,
+      (ticket) => ticket.id === form.getValues().ticketType,
     );
     const quantity = parseInt(form.getValues().quantity || "0");
 
@@ -254,7 +240,7 @@ export default function BuyTicketForm({
                       onValueChange={(value) => {
                         field.onChange(value);
                         const selectedTicket = tickets.find(
-                          (ticket: any) => ticket.id === value,
+                          (ticket) => ticket.id === value,
                         );
                         if (selectedTicket) {
                           const bGet = selectedTicket.buyGet || 1;
@@ -314,7 +300,7 @@ export default function BuyTicketForm({
                                 }
                               >
                                 {ticket.title} |{" "}
-                                {datesFormater(ticket.dates as any)} | $
+                                {datesFormater(ticket.dates ?? "[]")} | $
                                 {ticket.price}
                               </SelectItem>
                             );
@@ -337,7 +323,7 @@ export default function BuyTicketForm({
                       onValueChange={(value) => {
                         field.onChange(value);
                         const selectedTicket = tickets.find(
-                          (ticket: any) =>
+                          (ticket) =>
                             ticket.id === form.getValues().ticketType,
                         );
                         if (selectedTicket) {

@@ -10,7 +10,17 @@ const organizationRoleLabel: Record<string, string> = {
 };
 
 export async function createUserInvitation(data: UserInvitation) {
-  const invitation = await prisma.invitation.create({ data: data as any });
+  const invitation = await prisma.invitation.create({
+    data: {
+      email: data.email,
+      inviterId: data.inviterId,
+      producerId: data.producerId,
+      token: data.token,
+      role: data.role,
+      expiresAt: new Date(data.expiresAt),
+      accepted: data.accepted ?? false,
+    },
+  });
   const roleLabel = organizationRoleLabel[data.role ?? ""] ?? data.role ?? "";
 
   await sendInvitationEmail({
@@ -21,16 +31,6 @@ export async function createUserInvitation(data: UserInvitation) {
   });
 
   return invitation;
-}
-
-export async function updateInvitationsById(
-  data: Partial<UserInvitation>,
-  invitationId: string
-) {
-  return await prisma.invitation.update({
-    where: { id: invitationId },
-    data: data as any,
-  });
 }
 
 export async function getInvitationsByUser(userId: string) {

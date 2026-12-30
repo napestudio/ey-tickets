@@ -28,16 +28,13 @@ describe("Textarea", () => {
     expect(screen.getByPlaceholderText("Escribí tu mensaje")).toBeInTheDocument();
   });
 
-  // ─── Borders — borderStateTokens ────────────────────────────────────────
-  // Al agregar un valor nuevo a borderStateTokens, agregar una fila acá.
-  // (repetir también en Input.test.tsx)
+  // ─── Borde ──────────────────────────────────────────────────────────────
+  // El prop `border` (borderStateTokens) se quitó del primitivo en e0c3604:
+  // el borde es siempre el default. Para estado de error usar className.
 
-  it.each([
-    ["default", "border-input"],
-    ["error",   "border-red-500"],
-  ] as const)("border=%s aplica la clase correcta", (border, cls) => {
-    render(<Textarea border={border} />);
-    expect(screen.getByRole("textbox")).toHaveClass(cls);
+  it("aplica el borde por defecto", () => {
+    render(<Textarea />);
+    expect(screen.getByRole("textbox")).toHaveClass("border", "border-input");
   });
 
   // ─── Sizes — textSizeTokens ──────────────────────────────────────────────
@@ -95,7 +92,7 @@ describe("Textarea", () => {
   });
 
   it("acepta aria-invalid en estado de error", () => {
-    render(<Textarea border="error" aria-invalid="true" />);
+    render(<Textarea aria-invalid="true" />);
     expect(screen.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
   });
 

@@ -53,7 +53,7 @@ import {
   uploadImage as cloudinaryUpload,
   deleteImage as cloudinaryDelete,
 } from "@/lib/cloudinary-upload";
-import { TicketOrder } from "@prisma/client";
+import { OrderStatus, Prisma, TicketOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { serialize } from "@/lib/serialize";
 import {
@@ -131,7 +131,7 @@ export async function createEventAndReturnId(
     ...rest,
     eventEndDate,
     producer: { connect: { id: producerId } },
-  } as any);
+  });
 
   revalidatePath("/dashboard");
   revalidatePath("/eventos");
@@ -438,7 +438,7 @@ export async function cancelTicketOrderAction(
 
 export type CreateOrderType = {
   ticketTypeId: string;
-  status: string;
+  status: OrderStatus;
   quantity: number;
   eventId: string;
   hasCode: boolean;
@@ -776,7 +776,7 @@ export async function getUsersByType(
   }
 }
 
-async function updateUser(data: any, userEmail: string) {
+async function updateUser(data: Prisma.UserUpdateInput, userEmail: string) {
   try {
     const result = await Users.updateUser(data, userEmail);
     revalidatePath(`/dashboard/evento/${result.id}`);
@@ -1852,8 +1852,8 @@ export async function inviteUserToEvent(
       ticketTypeId: data.ticketTypeId,
       isInvitation: true,
       // Invitations are always issued as PAID with price 0 (never trust the client).
-      status: "PAID",
-      eventId: data.eventId,
+      status: "PAID" as const,
+      eventId,
       totalPrice: 0,
       customizationToken: customizationToken ?? null,
     };
@@ -2051,7 +2051,7 @@ async function getTicketOrderById(ticketId: string) {
   }
 }
 
-export const downloadPdfFile = async (ticketId: any) => {
+export const downloadPdfFile = async (ticketId: string) => {
   const response = await getTicketOrderById(ticketId);
   if (!response) return;
   const qrCodeBase64 = await setQrCode(response.id);

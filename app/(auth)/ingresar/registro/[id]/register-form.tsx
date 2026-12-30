@@ -53,7 +53,7 @@ export default function RegisterForm({ email }: { email: string }) {
           callbackUrl: "/dashboard",
         });
       })
-      .catch((error: any) => {
+      .catch((error: unknown) => {
         setIsLoading(false);
         toast({
           variant: "destructive",

@@ -180,7 +180,7 @@ export function DiscountCodeDialog({
         </DialogHeader>
         <Form {...form}>
           <form
-            onSubmit={form.handleSubmit((values: any) => onSubmit(values))}
+            onSubmit={form.handleSubmit((values) => onSubmit(values))}
             className="space-y-8 w-full"
           >
             <FormField

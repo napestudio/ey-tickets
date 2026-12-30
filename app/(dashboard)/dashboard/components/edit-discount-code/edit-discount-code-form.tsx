@@ -124,7 +124,7 @@ export default function EditCodeForm({
                     </SelectTrigger>
                   </FormControl>
                   <SelectContent>
-                    {events.map((event: any) => (
+                    {events.map((event) => (
                       <SelectItem value={event.id} key={event.id}>
                         {event.title}
                       </SelectItem>

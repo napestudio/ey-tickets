@@ -34,18 +34,21 @@ export async function getAllDiscountCode() {
 }
 
 export async function createDiscountCode(data: DiscountCode) {
-  return await prisma.discountCode.create({ data });
+  // `event` is the included relation for display, not a writable field.
+  const { event: _event, ...fields } = data;
+  return await prisma.discountCode.create({ data: fields });
 }
 
 export async function updateDiscountCode(
   codeId: string,
   codeData: Partial<DiscountCode>
 ) {
+  const { event: _event, ...fields } = codeData;
   return await prisma.discountCode.update({
     where: {
       id: codeId,
     },
-    data: codeData,
+    data: fields,
   });
 }
 
