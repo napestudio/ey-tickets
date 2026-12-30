@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import { Plus, Landmark, Loader2 } from "lucide-react";
 import type { SafePaymentMethod } from "@/types/payment-method";
@@ -126,7 +128,7 @@ export default function AssignPaymentMethodDialog({
       toast({
         variant: "destructive",
         title: "Error inesperado",
-        description: (error as Error).message || "No se pudo asignar",
+        description: getActionErrorMessage(error, "No se pudo asignar"),
       });
     } finally {
       setLoadingId(null);

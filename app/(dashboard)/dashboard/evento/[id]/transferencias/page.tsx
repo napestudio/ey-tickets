@@ -3,7 +3,8 @@ import Link from "next/link";
 import TransferOrdersTab from "@/components/dashboard/event-details/transfer-orders-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById } from "@/lib/actions";
+import { getPendingTransferOrdersAction } from "@/lib/actions";
+import { getEventHeader } from "@/lib/api/eventos";
 import { ArrowLeft } from "lucide-react";
 
 export default async function TransferenciasPage({
@@ -12,7 +13,11 @@ export default async function TransferenciasPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const evento = await getEventById(id);
+  // getPendingTransferOrdersAction checks that the event belongs to the user's producer.
+  const [evento, orders] = await Promise.all([
+    getEventHeader(id),
+    getPendingTransferOrdersAction(id),
+  ]);
 
   if (!evento) return null;
 
@@ -28,7 +33,7 @@ export default async function TransferenciasPage({
           Volver al evento
         </Link>
       </Button>
-      <TransferOrdersTab eventId={id} />
+      <TransferOrdersTab eventId={id} orders={orders} />
     </div>
   );
 }

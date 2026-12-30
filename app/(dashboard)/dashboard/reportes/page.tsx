@@ -16,12 +16,13 @@ export default async function ReportesPage() {
 
   if (role !== "SUPERADMIN" && !producerId) redirect("/dashboard");
 
-  const pid = producerId!;
+  // SUPERADMIN has no producer: list every producer's events.
+  const pid = role === "SUPERADMIN" ? null : producerId!;
 
   const events =
     isOrgAdmin(role) || role === "SUPERADMIN"
       ? await getEventListForReports(pid)
-      : await getEventListForReportsForMember(pid, userId);
+      : await getEventListForReportsForMember(pid!, userId);
 
   return (
     <div className="flex flex-col gap-8">

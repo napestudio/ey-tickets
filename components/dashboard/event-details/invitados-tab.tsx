@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { List } from "lucide-react";
 
 interface InvitadosTabProps {
-  evento: EventoWithTicketsType;
+  evento: Pick<EventoWithTicketsType, "id" | "title" | "address">;
   initialTickets: unknown[] | null;
   totalCount: number;
   showList: boolean;

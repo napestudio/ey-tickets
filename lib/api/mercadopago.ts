@@ -1,8 +1,6 @@
 import { MercadoPagoConfig, Preference } from "mercadopago";
 import { getSiteUrl } from "./mercadopago-config";
-
-/** Ventana de pago de una orden (la misma que muestra OrderTimeOut). */
-export const ORDER_PAYMENT_WINDOW_MS = 15 * 60 * 1000;
+import { ORDER_PAYMENT_WINDOW_MS } from "../constants";
 
 type OrderForPreference = {
   id: string;

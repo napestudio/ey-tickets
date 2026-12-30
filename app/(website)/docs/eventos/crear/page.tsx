@@ -142,6 +142,13 @@ export default function CrearEventoDocsPage() {
             asistente (se agrega y se selecciona automáticamente).
           </p>
           <p>
+            Para cobrar con MercadoPago tocá{" "}
+            <strong>Vincular con MercadoPago</strong>: se abre una ventana de
+            MercadoPago donde autorizás a EYTickets a cobrar en tu cuenta (no
+            hace falta copiar ningún token). El dinero de las ventas se acredita
+            directamente en tu cuenta de MercadoPago.
+          </p>
+          <p>
             Hacé clic en <strong>Crear evento</strong> para finalizar.
           </p>
           <GuideScreenshot

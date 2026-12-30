@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState, useEffect, useTransition } from "react";
 import { useVenueEditorStore } from "./use-venue-editor-store";
 import { VenueMapEditorCanvas } from "./venue-map-editor-canvas";
@@ -88,7 +90,7 @@ export function VenueMapEditor({
         toast({
           title: "Error al guardar",
           description:
-            error instanceof Error ? error.message : "Intentá de nuevo.",
+            getActionErrorMessage(error, "Intentá de nuevo."),
           variant: "destructive",
         });
       }

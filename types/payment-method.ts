@@ -15,21 +15,16 @@ export type MercadoPagoAccountSummary = {
  * Estado de un método DIGITAL respecto de MercadoPago:
  * - linked: cuenta vinculada por OAuth y activa.
  * - needs_reconnect: la vinculación se cayó (token revocado/vencido).
- * - manual_token: token cargado a mano, se usa porque OAuth no está configurado.
- * - unlinked: no se puede cobrar (sin vincular, o token manual con OAuth activo).
+ * - unlinked: sin cuenta vinculada, no se puede cobrar.
+ * (El modo de Access Token manual se eliminó el 2026-12-29.)
  */
-export type MercadoPagoLinkState =
-  | "linked"
-  | "needs_reconnect"
-  | "manual_token"
-  | "unlinked";
+export type MercadoPagoLinkState = "linked" | "needs_reconnect" | "unlinked";
 
 /**
- * PaymentMethod sin secretos. Es lo ÚNICO que puede viajar al cliente:
- * nunca mandar `apiKey` ni tokens al browser.
+ * PaymentMethod con solo los datos visibles de la cuenta de MercadoPago. Es lo
+ * ÚNICO que puede viajar al cliente: nunca mandar tokens (`*Enc`) al browser.
  */
-export type SafePaymentMethod = Omit<PaymentMethod, "apiKey"> & {
-  hasManualToken: boolean;
+export type SafePaymentMethod = PaymentMethod & {
   mercadoPagoAccount: MercadoPagoAccountSummary | null;
   /** Solo relevante para type === "DIGITAL". */
   mercadoPagoLinkState: MercadoPagoLinkState | null;

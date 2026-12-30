@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import { prisma } from "../prisma";
 import { Prisma } from "@prisma/client";
 import { cache } from "react";
@@ -5,8 +6,8 @@ import { StockSummary, ProfitReport, EventProfitRow } from "@/types/ticket-stock
 
 // ─── Lectura ──────────────────────────────────────────────────────────────────
 
-export async function getTicketPackagesByProducer(producerId: string) {
-  return prisma.ticketPackage.findMany({
+export async function getStockPackagesByProducer(producerId: string) {
+  return prisma.stockPackage.findMany({
     where: {
       producerId,
       status: { not: "CANCELED" },
@@ -18,57 +19,113 @@ export async function getTicketPackagesByProducer(producerId: string) {
 }
 
 export async function getProducerTotalPool(producerId: string): Promise<number> {
-  const result = await prisma.ticketPackage.aggregate({
+  const result = await prisma.stockPackage.aggregate({
     _sum: { quantity: true },
     where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
   });
   return result._sum.quantity ?? 0;
 }
 
-export async function getProducerStockSummary(
-  producerId: string
-): Promise<StockSummary> {
-  const [packages, ticketTypesUsage, memberAllocations, soldOrders] =
-    await Promise.all([
-      prisma.ticketPackage.aggregate({
-        _sum: { quantity: true },
-        where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
-      }),
-      prisma.ticketType.aggregate({
-        _sum: { quantity: true },
-        where: {
-          event: { producerId },
-          NOT: { status: "DELETED" },
-        },
-      }),
-      prisma.memberTicketAllocation.aggregate({
-        _sum: { quantity: true },
-        where: { producerId },
-      }),
-      prisma.order.aggregate({
-        _sum: { quantity: true },
-        where: {
-          status: "PAID",
-          event: { producerId },
-        },
-      }),
-    ]);
+type ProducerPoolTotals = Omit<StockSummary, "soldTickets">;
+
+/** A transaction client, or the global client (the default) outside one. */
+type Db = Prisma.TransactionClient;
+
+/**
+ * Options of the pool transactions: concurrent mutations of the same producer
+ * queue on its lock, and that wait counts against Prisma's interactive
+ * transaction limits (defaults: maxWait 2s, timeout 5s).
+ */
+const POOL_TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 } as const;
+
+/**
+ * Serializes every mutation that reads the producer's `available` pool and
+ * then writes (creating/editing ticket types, stock adjustments, member
+ * allocations, canceling/adjusting packages). Without it two concurrent
+ * requests read the same remaining pool and both pass, committing more than
+ * the producer bought. pg_advisory_xact_lock is released when the transaction
+ * ends; a hashtext collision between two producers only adds contention.
+ * Lock order: this one FIRST, then a ticket type's row lock
+ * (ticket-availability.ts), never the other way round.
+ */
+export async function withProducerStockLock<T>(
+  producerId: string,
+  fn: (tx: Db) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${producerId})::bigint)`;
+    return fn(tx);
+  }, POOL_TX_OPTIONS);
+}
+
+/** The three pool aggregates that define `available` (see skill ticket-stock-flow). */
+async function getProducerPoolTotals(
+  producerId: string,
+  db: Db = prisma,
+): Promise<ProducerPoolTotals> {
+  const [packages, ticketTypesUsage, memberAllocations] = await Promise.all([
+    db.stockPackage.aggregate({
+      _sum: { quantity: true },
+      where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
+    }),
+    db.ticketType.aggregate({
+      _sum: { quantity: true },
+      where: {
+        event: { producerId },
+        NOT: { status: "DELETED" },
+      },
+    }),
+    db.memberStockAllocation.aggregate({
+      _sum: { quantity: true },
+      where: { producerId },
+    }),
+  ]);
 
   const totalPool = packages._sum.quantity ?? 0;
   const usedByTicketTypes = ticketTypesUsage._sum.quantity ?? 0;
   const allocatedToMembers = memberAllocations._sum.quantity ?? 0;
-  const soldTickets = soldOrders._sum.quantity ?? 0;
   const available = totalPool - usedByTicketTypes - allocatedToMembers;
 
-  return { totalPool, usedByTicketTypes, allocatedToMembers, available, soldTickets };
+  return { totalPool, usedByTicketTypes, allocatedToMembers, available };
 }
 
-export async function getMemberTicketAllocation(userId: string) {
-  return prisma.memberTicketAllocation.findUnique({ where: { userId } });
+/** Pass the `tx` of withProducerStockLock when validating a pool mutation. */
+export async function getProducerStockSummary(
+  producerId: string,
+  db: Db = prisma,
+): Promise<StockSummary> {
+  const [totals, soldOrders] = await Promise.all([
+    getProducerPoolTotals(producerId, db),
+    db.order.aggregate({
+      _sum: { quantity: true },
+      where: {
+        status: "PAID",
+        event: { producerId },
+      },
+    }),
+  ]);
+
+  return { ...totals, soldTickets: soldOrders._sum.quantity ?? 0 };
+}
+
+/**
+ * Only `available` (what the sidebar "Disponibles" widget shows). Skips the
+ * sold-orders aggregate of getProducerStockSummary — selling never changes
+ * `available` — and is what the widget polls.
+ */
+export async function getProducerAvailableStock(
+  producerId: string
+): Promise<number> {
+  const totals = await getProducerPoolTotals(producerId);
+  return totals.available;
+}
+
+export async function getMemberStockAllocation(userId: string) {
+  return prisma.memberStockAllocation.findUnique({ where: { userId } });
 }
 
 export async function getMemberAllocationsByProducer(producerId: string) {
-  return prisma.memberTicketAllocation.findMany({
+  return prisma.memberStockAllocation.findMany({
     where: { producerId },
     include: {
       user: {
@@ -85,7 +142,7 @@ export async function getMemberAllocationsByProducer(producerId: string) {
 
 // ─── Escritura ────────────────────────────────────────────────────────────────
 
-export async function purchaseTicketPackage(data: {
+export async function purchaseStockPackage(data: {
   producerId: string;
   quantity: number;
   unitPrice: number;
@@ -94,7 +151,7 @@ export async function purchaseTicketPackage(data: {
   const { producerId, quantity, unitPrice, notes } = data;
   const totalPrice = new Prisma.Decimal(unitPrice).mul(quantity);
 
-  return prisma.ticketPackage.create({
+  return prisma.stockPackage.create({
     data: {
       producerId,
       quantity,
@@ -106,7 +163,7 @@ export async function purchaseTicketPackage(data: {
   });
 }
 
-export async function createPendingTicketPackage(data: {
+export async function createPendingStockPackage(data: {
   producerId: string;
   quantity: number;
   unitPrice: number;
@@ -115,7 +172,7 @@ export async function createPendingTicketPackage(data: {
   const { producerId, quantity, unitPrice, notes } = data;
   const totalPrice = new Prisma.Decimal(unitPrice).mul(quantity);
 
-  return prisma.ticketPackage.create({
+  return prisma.stockPackage.create({
     data: {
       producerId,
       quantity,
@@ -128,7 +185,7 @@ export async function createPendingTicketPackage(data: {
   });
 }
 
-export async function confirmTicketPackagePurchase(
+export async function confirmStockPackagePurchase(
   packageId: string,
   mpData: {
     mpPaymentId: string;
@@ -144,7 +201,7 @@ export async function confirmTicketPackagePurchase(
     mpRawResponse: object;
   }
 ) {
-  return prisma.ticketPackage.update({
+  return prisma.stockPackage.update({
     where: { id: packageId },
     data: {
       paymentStatus: "PAID",
@@ -169,31 +226,33 @@ export async function confirmTicketPackagePurchase(
   });
 }
 
-export async function upsertMemberTicketAllocation(data: {
+export async function upsertMemberStockAllocation(data: {
   producerId: string;
   userId: string;
   quantity: number;
 }): Promise<void> {
   const { producerId, userId, quantity } = data;
 
-  const [summary, existing] = await Promise.all([
-    getProducerStockSummary(producerId),
-    getMemberTicketAllocation(userId),
-  ]);
+  await withProducerStockLock(producerId, async (tx) => {
+    const [summary, existing] = await Promise.all([
+      getProducerStockSummary(producerId, tx),
+      tx.memberStockAllocation.findUnique({ where: { userId } }),
+    ]);
 
-  const currentAlloc = existing?.quantity ?? 0;
-  const availableForReassignment = summary.available + currentAlloc;
+    const currentAlloc = existing?.quantity ?? 0;
+    const availableForReassignment = summary.available + currentAlloc;
 
-  if (quantity > availableForReassignment) {
-    throw new Error(
-      `No hay suficiente stock disponible. Disponible: ${availableForReassignment}, solicitado: ${quantity}`
-    );
-  }
+    if (quantity > availableForReassignment) {
+      throw new UserError(
+        `No hay suficiente stock disponible. Disponible: ${availableForReassignment}, solicitado: ${quantity}`
+      );
+    }
 
-  await prisma.memberTicketAllocation.upsert({
-    where: { userId },
-    create: { producerId, userId, quantity },
-    update: { quantity },
+    await tx.memberStockAllocation.upsert({
+      where: { userId },
+      create: { producerId, userId, quantity },
+      update: { quantity },
+    });
   });
 }
 
@@ -211,8 +270,8 @@ export async function getRemainingTicketsForEvent(
   return Math.max(0, summary.available);
 }
 
-export async function removeMemberTicketAllocation(userId: string) {
-  return prisma.memberTicketAllocation.delete({ where: { userId } });
+export async function removeMemberStockAllocation(userId: string) {
+  return prisma.memberStockAllocation.delete({ where: { userId } });
 }
 
 // ─── Reporte de ganancias ──────────────────────────────────────────────────────
@@ -221,7 +280,7 @@ export const getProfitReport = cache(
   async (producerId: string): Promise<ProfitReport> => {
     const [packageGroups, orderGroups, events] = await Promise.all([
       // Query A: paquetes agrupados por status → WAC + pool ACTIVE en una sola query
-      prisma.ticketPackage.groupBy({
+      prisma.stockPackage.groupBy({
         by: ["status"],
         _sum: { quantity: true, totalPrice: true },
         where: { producerId, status: { not: "CANCELED" } },
@@ -337,7 +396,7 @@ export async function getProfitReportForMember(
 
   const [packageGroups, orderGroups, events] = await Promise.all([
     // WAC global del productor (necesario para calcular costo estimado)
-    prisma.ticketPackage.groupBy({
+    prisma.stockPackage.groupBy({
       by: ["status"],
       _sum: { quantity: true, totalPrice: true },
       where: { producerId, status: { not: "CANCELED" } },

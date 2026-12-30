@@ -1,5 +1,13 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+import { MAX_UNITS_WITH_DISCOUNT_CODE } from "@/lib/order-pricing";
+import {
+  type CommittedUnits,
+  maxUnitsPerSale,
+  remainingUnits,
+} from "@/lib/ticket-units";
+
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -22,33 +30,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { createCashOrder, CreateOrderType } from "@/lib/actions";
+import { createCashOrder, type CashOrderInput } from "@/lib/actions";
 import { datesFormater, formatPrice } from "@/lib/utils";
 import { Input } from "../ui/input";
 import { DiscountCode } from "@/types/discount-code";
+import type { getEventForSale } from "@/lib/api/eventos";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "../ui/use-toast";
 import { isAfter, isBefore } from "date-fns";
 
-export type TicketType = {
-  id: string;
-  title: string;
-  date: Date | null;
-  time: string | null;
-  price: number;
-  eventId: string;
-  status: string;
-  type: string;
-  startDate: Date | null;
-  endDate: Date;
-  quantity: number;
-  limitPerSale?: number | null;
-  position: number;
-  dates: { id: number; date: string }[];
-  createdAt: Date;
-  updatedAt: Date;
-  buyGet?: number;
-};
+/** Ticket types as loaded by getEventForSale (prices as numbers, dates as JSON string). */
+export type TicketType = NonNullable<
+  Awaited<ReturnType<typeof getEventForSale>>
+>["ticketTypes"][number];
 
 const FormSchema = z
   .object({
@@ -86,14 +80,13 @@ export default function BuyTicketForm({
   discountCode,
   serviceCharge,
   soldTickets,
-  cashPaymentMethodId,
 }: {
-  tickets: any;
+  tickets: TicketType[];
   eventId: string;
   discountCode?: Partial<DiscountCode>[];
   serviceCharge?: number;
-  soldTickets?: { id?: string; title?: string; count?: number };
-  cashPaymentMethodId?: string;
+  /** Committed units per ticket type (getCommittedUnitsByEvent). */
+  soldTickets?: CommittedUnits;
 }) {
   const [discountOpen, setDiscountOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -104,13 +97,12 @@ export default function BuyTicketForm({
   const [total, setTotal] = useState(0);
   const [subtotal, setSubtotal] = useState(0);
   const [discountPer, setDiscountPer] = useState(0);
-  const [orderSubtotal, setOrderSubtotal] = useState(0);
-  const [orderDiscountAmount, setOrderDiscountAmount] = useState(0);
-  const [orderServiceChargeAmount, setOrderServiceChargeAmount] = useState(0);
 
-  const calculateTotal = (ticketPrice: number, quantity: number) => {
+  // useCallback so the effect below re-runs when any input of the total
+  // changes (it used to depend only on addedCode, so toggling `discount`
+  // alone left a stale total).
+  const calculateTotal = useCallback((ticketPrice: number, quantity: number) => {
     const baseTotal = ticketPrice * quantity;
-    setOrderSubtotal(baseTotal);
     setSubtotal(0);
 
     let discountAmt = 0;
@@ -124,19 +116,17 @@ export default function BuyTicketForm({
         setDiscountPer(appliedDiscount.discount);
       }
     }
-    setOrderDiscountAmount(discountAmt);
 
     const afterDiscount = baseTotal - discountAmt;
     const serviceChargeAmt = serviceCharge
       ? (afterDiscount * serviceCharge) / 100
       : 0;
-    setOrderServiceChargeAmount(serviceChargeAmt);
 
     if (serviceCharge) {
       setSubtotal(afterDiscount);
     }
     setTotal(afterDiscount + serviceChargeAmt);
-  };
+  }, [discount, discountCode, addedCode, serviceCharge]);
 
   const form = useForm<z.infer<typeof FormSchema>>({
     resolver: zodResolver(FormSchema),
@@ -154,9 +144,10 @@ export default function BuyTicketForm({
 
   function onSubmit(data: z.infer<typeof FormSchema>) {
     setIsLoading(true);
-    const orderData: CreateOrderType = {
+    // Prices and payment method are resolved on the server; the totals shown
+    // here are display only.
+    const orderData: CashOrderInput = {
       ticketTypeId: data.ticketType,
-      status: "PAID",
       quantity: parseInt(data.quantity),
       hasCode: discount,
       discountCode: addedCode,
@@ -166,11 +157,6 @@ export default function BuyTicketForm({
       email: data.email,
       phone: data.phone,
       dni: data.dni,
-      totalPrice: total,
-      subtotal: orderSubtotal,
-      discountAmount: orderDiscountAmount,
-      serviceChargeAmount: orderServiceChargeAmount,
-      paymentMethodId: cashPaymentMethodId,
     };
 
     createCashOrder(orderData)
@@ -187,8 +173,8 @@ export default function BuyTicketForm({
         toast({
           variant: "destructive",
           title: "Ocurrió un error.",
+          description: getActionErrorMessage(error, undefined),
         });
-        throw new Error("Error creando order");
       });
   }
 
@@ -230,14 +216,14 @@ export default function BuyTicketForm({
 
   useEffect(() => {
     const selectedTicket = tickets.find(
-      (ticket: any) => ticket.id === form.getValues().ticketType,
+      (ticket) => ticket.id === form.getValues().ticketType,
     );
     const quantity = parseInt(form.getValues().quantity || "0");
 
     if (selectedTicket && quantity > 0) {
       calculateTotal(selectedTicket.price, quantity);
     }
-  }, [addedCode, form, tickets]);
+  }, [calculateTotal, form, tickets]);
 
   return (
     <div className="mb-10">
@@ -254,24 +240,18 @@ export default function BuyTicketForm({
                       onValueChange={(value) => {
                         field.onChange(value);
                         const selectedTicket = tickets.find(
-                          (ticket: any) => ticket.id === value,
+                          (ticket) => ticket.id === value,
                         );
                         if (selectedTicket) {
-                          const bGet = selectedTicket.buyGet || 1;
-                          // @ts-ignore
-                          const soldCount = soldTickets?.[value]?.count ?? 0;
-                          const available = Math.max(
-                            0,
-                            Math.floor(
-                              selectedTicket.quantity - soldCount / bGet,
+                          // Box office has no default per-sale limit: only
+                          // limitPerSale (if set) and what is left.
+                          setMaxQty(
+                            maxUnitsPerSale(
+                              selectedTicket,
+                              soldTickets,
+                              Number.POSITIVE_INFINITY,
                             ),
                           );
-                          const limit =
-                            selectedTicket.limitPerSale &&
-                            selectedTicket.limitPerSale > 0
-                              ? selectedTicket.limitPerSale
-                              : available;
-                          setMaxQty(Math.min(available, limit));
                           form.setValue("quantity", "1");
                           calculateTotal(selectedTicket.price, 1);
                         }
@@ -282,7 +262,7 @@ export default function BuyTicketForm({
                     >
                       <FormControl className="">
                         <SelectTrigger>
-                          <SelectValue placeholder="Seleccionar tipo de ticket" />
+                          <SelectValue placeholder="Seleccionar tipo de entrada" />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
@@ -293,13 +273,13 @@ export default function BuyTicketForm({
                               ticket.status !== "INACTIVE",
                           )
                           .map((ticket: Partial<TicketType>) => {
-                            const bGet = ticket.buyGet || 1;
-                            const soldTicketCount = soldTickets?.id
-                              ? // @ts-ignore
-                                soldTickets[ticket.id!].count / bGet
-                              : 0;
+                            // `soldTickets?.id` read a key literally named
+                            // "id", so nothing ever showed as sold out.
                             const isSoldOut =
-                              ticket.quantity! === soldTicketCount;
+                              remainingUnits(
+                                { id: ticket.id, quantity: ticket.quantity ?? 0 },
+                                soldTickets,
+                              ) <= 0;
                             return (
                               <SelectItem
                                 value={ticket.id!}
@@ -314,7 +294,7 @@ export default function BuyTicketForm({
                                 }
                               >
                                 {ticket.title} |{" "}
-                                {datesFormater(ticket.dates as any)} | $
+                                {datesFormater(ticket.dates ?? "[]")} | $
                                 {ticket.price}
                               </SelectItem>
                             );
@@ -337,7 +317,7 @@ export default function BuyTicketForm({
                       onValueChange={(value) => {
                         field.onChange(value);
                         const selectedTicket = tickets.find(
-                          (ticket: any) =>
+                          (ticket) =>
                             ticket.id === form.getValues().ticketType,
                         );
                         if (selectedTicket) {
@@ -356,7 +336,7 @@ export default function BuyTicketForm({
                       </FormControl>
                       <SelectContent>
                         {Array.from(
-                          { length: discount ? 1 : maxQty },
+                          { length: discount ? MAX_UNITS_WITH_DISCOUNT_CODE : maxQty },
                           (_, i) => i + 1,
                         ).map((n) => (
                           <SelectItem key={n} value={String(n)}>

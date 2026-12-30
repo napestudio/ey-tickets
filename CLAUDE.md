@@ -19,6 +19,23 @@ pnpm dev
 - **NEVER** use `prisma db push` (ni `--accept-data-loss`). Todo cambio de schema va por migraciones — ver sección "Migraciones de base de datos".
 - **NEVER** create or reintroduce `middleware.ts`. Usamos `proxy.ts` en la raíz — `middleware.ts` quedó deprecado y removido a propósito. Si en una inspección/refactor parece que falta o que "debería" ser `middleware.ts`, es un falso positivo: no lo recrees ni sugieras migrar de vuelta.
 - **NEVER** persist form/wizard state to `localStorage`/`sessionStorage` keyed by a fixed string (e.g. not scoped per-user/session). El sistema es usado por muchos clientes en la misma compu/navegador (kiosco, mostrador); una key fija filtra datos de un usuario a otro cuando el primero no termina el flujo. Si hace falta recuperar borradores, escalar la solución con el usuario antes de implementarla (guardado server-side asociado al usuario, por ejemplo).
+- **NEVER** mostrar `error.message` de una server action en la UI: en el build de producción Next lo reemplaza por un texto genérico (en `pnpm dev` funciona, por eso no se nota). Errores para el usuario: `throw new UserError("…")` en el server; en un `catch` del server, `rethrowUnlessUserError(error, "…")`; en el cliente, `getActionErrorMessage(error, "fallback")`. Todo en `lib/user-error.ts`; un `Error` común es interno y nunca se muestra.
+- **NEVER** crear una `Order` (ni pasar una a `PAID`/`AWAITING_TRANSFER`) sin reservar unidades: todo camino nuevo llama `reserveTicketUnits(tx, ticketTypeId, units)` (`lib/api/ticket-availability.ts`, lock de fila) **dentro de la transacción que crea la orden**. Sin eso vuelve la sobreventa (probado: 12 compras simultáneas con stock 5 entraban todas). Las pantallas muestran `quantity − getCommittedUnitsByEvent()`, sin dividir por `buyGet`. El checkout público además llama `assertCheckoutAllowed` (`lib/api/checkout-limits.ts`, máx. 5 compras abiertas por cliente y evento) para que nadie acapare el stock. Ver skill `ticket-stock-flow`.
+- **NEVER** mandar a una página pública (checkout, orden, evento) los códigos de descuento del evento: la página de la orden los filtraba todos con su %. Si hace falta, pasar solo el dato puntual (ej. `appliedDiscountPercent`). Un código vale 1 entrada por compra (`MAX_UNITS_WITH_DISCOUNT_CODE`, exigido en el servidor).
+- Todo cambio relevante agrega una entrada en `CHANGELOG.md` bajo `[Sin publicar]` (con "Pasos de deploy" si hay migraciones/SQL manual/env vars) — ver skill `release-versioning`.
+
+## Glosario: "tickets" vs "entradas"
+
+"Ticket" se usa para dos cosas distintas — ver skill `ticket-domain-glossary` antes de nombrar algo o escribir copy:
+
+- **Lado productora (UI: "tickets")** — stock que la productora le compra a la plataforma: `StockPackage` (paquetes → pool; tabla `ticket_packages`), `MemberStockAllocation` (cupos por miembro; tabla `member_ticket_allocations`), "Disponibles" del sidebar. Se llamaban `TicketPackage`/`MemberTicketAllocation`: se renombraron solo en código con `@@map` (tablas y enums de Postgres sin cambios).
+- **Lado asistente (UI: "entradas")** — `Order` (la compra) → `TicketOrder` (cada entrada emitida, 1 QR por unidad y fecha; pese al nombre **no** es una orden).
+- **Puente** — `TicketType.quantity`: reserva pool de la productora y es lo que pueden comprar los asistentes.
+- Código nuevo: `ticket` a secas = entrada del asistente; lo del lado productora lleva `stock` (`stockPackage`, `availableStock`…). La API externa de superadmin (`/api/superadmin/productoras/[id]/tickets`, keys `ticketPackages`) es contrato: no se renombra.
+
+## Skills del dashboard (`.claude/skills/`)
+
+Mapa ruta → componentes vivos → actions → `lib/api` → modelos, reglas y gotchas de cada módulo: `dashboard-shell-and-auth` (layout, nav real, sesión, `proxy.ts`, roles), `dashboard-data-loading` (convenciones de performance), `dashboard-events`, `dashboard-ticket-types`, `dashboard-event-sales`, `dashboard-invitations`, `dashboard-discounts-promotions`, `dashboard-validators`, `dashboard-reports`, `dashboard-settings`, `dashboard-venues-seat-maps`, `ticket-stock-flow`, `client-state-management`, `release-versioning`, `docs-site`. **Este repo tiene bastante código muerto** (navs viejas, `components/dashboard/event-details/index.tsx` y sus tabs): antes de editar un componente, verificar que la ruta realmente lo importa — las skills lo marcan.
 
 ## Wizard de creación de eventos
 
@@ -32,9 +49,9 @@ pnpm dev
 
 - `app/(dashboard)/dashboard/components/edit-event-wizard/edit-event-wizard.tsx` (usado en `/dashboard/evento/[id]/editar`) tiene **solo 3 pasos**: Datos, Fechas y Lugar. Guarda cada paso independiente contra el servidor (`updateEvent`) al tocar "Guardar cambios", no hay estado global que persistir.
 - **A propósito** no incluye pasos de Tipo de evento (público/privado), Imagen, Estado ni Métodos de pago:
-  - Categoría, restricciones, texto legal, sitio web y estado del evento se editan desde la pestaña "Detalles" del evento (`components/dashboard/edit-event-form.tsx`, usado en `components/dashboard/event-details/details-tab.tsx`).
-  - La imagen se edita desde `components/dashboard/event-details/event-image-section.tsx`.
-  - Los métodos de pago asignados se gestionan desde la pestaña "Métodos de pago" del evento (`components/dashboard/event-details/payment-methods-tab.tsx` + `assign-payment-method-dialog.tsx`) — deliberadamente no se agregó ahí un modal de creación inline; queda fuera del wizard de edición.
+  - Categoría, edad mínima, restricciones, texto legal, sitio web y estado del evento se editan en `/dashboard/evento/[id]/detalles` ("Detalles y estado" en el hub). La vieja pestaña "Detalles" (`edit-event-form.tsx`/`details-tab.tsx`) se borró. Ver skill `dashboard-events`.
+  - La imagen se edita en `/dashboard/evento/[id]/imagenes` (`components/dashboard/event-details/event-images-manager.tsx`, con `next/image`).
+  - Los métodos de pago asignados se gestionan en la ruta `/dashboard/evento/[id]/metodos-de-pago` (`components/dashboard/event-details/payment-methods-tab.tsx` + `assign-payment-method-dialog.tsx`) — deliberadamente no se agregó ahí un modal de creación inline; queda fuera del wizard de edición.
   - El tipo de evento (público/privado) **no tiene UI de edición post-creación**: se saca a propósito porque cambiarlo genera conflictos con los tipos de entrada ya existentes, sobre todo si el evento ya tiene entradas emitidas.
 
 ## Stock de tickets (TicketType)
@@ -72,15 +89,16 @@ Cada movimiento almacena:
 
 ### Validaciones (en la transacción `adjustTicketTypeStock`)
 
-- No se puede reducir el stock por debajo de los tickets vendidos (`PAID`, no invitaciones).
+- No se puede reducir el stock por debajo de las unidades comprometidas: vendidas, invitaciones, transferencias sin confirmar y checkouts abiertos (`getCommittedUnits`). Toma el mismo lock de fila que las ventas.
+- Sumar stock a un tipo `SOLDOUT` lo reabre (`ACTIVE`).
 - No se puede agregar stock que supere el pool disponible de la productora.
 - El stock no puede ser negativo.
-- `cancelTicketPackage` (`lib/api/superadmin/tickets.ts`) también valida contra el stock comprometido antes de cancelar un paquete — ver skill `ticket-stock-flow` para el detalle completo de validaciones, los gaps de autorización ya corregidos, y el diseño pendiente para cerrar condiciones de carrera entre mutaciones concurrentes del pool.
+- `cancelStockPackage` (`lib/api/superadmin/stock-packages.ts`) también valida contra el stock comprometido antes de cancelar un paquete — ver skill `ticket-stock-flow` para el detalle completo de validaciones, los gaps de autorización ya corregidos, y el diseño pendiente para cerrar condiciones de carrera entre mutaciones concurrentes del pool.
 
 ### Frescura del widget "Disponibles" (sidebar)
 
-- `components/dashboard/producer-stock-widget.tsx` lee de `hooks/use-producer-stock-summary.ts` (SWR), no de un store de Zustand — ver skill `client-state-management` para la convención completa.
-- Todo componente cliente que dispare una mutación que cambie el pool (`TicketPackage`), `TicketType.quantity` (crear, editar, ajustar stock, pausar/eliminar) o `MemberTicketAllocation` debe llamar `refreshProducerStockSummary()` después de la mutación exitosa, para que el widget se actualice al instante. Esto es solo para feedback rápido: el hook igual se revalida solo cada 30s y al volver el foco a la pestaña (`revalidateOnFocus`), así que un sitio que se olvide de llamarlo no deja el widget desactualizado para siempre — ver skill `ticket-stock-flow` para la lista completa de puntos de mutación y por qué esa red de seguridad es necesaria (hay mutaciones, como el webhook de MercadoPago y el panel superadmin, que no tienen ningún cliente al que avisarle).
+- `components/dashboard/producer-stock-widget.tsx` lee de `hooks/use-producer-stock-summary.ts` (SWR), no de un store de Zustand — ver skill `client-state-management` para la convención completa. El valor inicial lo calcula el layout del dashboard en el servidor (`getProducerAvailableStock`) y llega como `fallbackData`, así que el primer render no hace ningún round trip; el fetcher es `getProducerStockAvailableAction` (solo `available`).
+- Todo componente cliente que dispare una mutación que cambie el pool (`StockPackage`), `TicketType.quantity` (crear, editar, ajustar stock, pausar/eliminar) o `MemberTicketAllocation` debe llamar `refreshProducerStockSummary()` después de la mutación exitosa, para que el widget se actualice al instante. Esto es solo para feedback rápido: el hook igual se revalida solo cada 120s y al volver el foco a la pestaña (`revalidateOnFocus`, como mucho una vez por minuto), así que un sitio que se olvide de llamarlo no deja el widget desactualizado para siempre — ver skill `ticket-stock-flow` para la lista completa de puntos de mutación y por qué esa red de seguridad es necesaria (hay mutaciones, como el webhook de MercadoPago y el panel superadmin, que no tienen ningún cliente al que avisarle). No bajar el intervalo: las server actions se ejecutan de a una por pestaña y un poll frecuente hace cola delante de las acciones del usuario.
 - `generateSeatsForEventVenue` (`lib/api/seats.ts`) ya no escribe `TicketType.quantity` directo: calcula el delta contra la cantidad de asientos generados y llama a `adjustTicketTypeStock()`, así que generar/regenerar asientos valida contra el pool disponible y queda registrado en `TicketStockMovement` igual que cualquier otro ajuste.
 
 ## Mapas de venues y asientos (Venue / Seat maps)
@@ -118,17 +136,9 @@ Los asientos **no existen hasta generarlos**: se crean a partir del mapa del ven
 
 ## Manejo de estado cliente (Zustand vs SWR)
 
-Regla general para elegir entre Zustand y SWR al agregar estado nuevo en el dashboard:
-
-- **Zustand** — solo para estado de UI puramente local/efímero, sin una fuente de verdad en el servidor que otros usuarios puedan cambiar mientras el actual tiene la pantalla abierta. Ejemplo: `app/(dashboard)/dashboard/components/venue-map-editor/use-venue-editor-store.ts`, que es un buffer de edición del canvas del mapa de venue, sembrado desde props que ya vinieron del servidor (`loadFromSaved`) — no hace fetch propio.
-- **SWR** — para cualquier resumen/dato server-derived que deba mantenerse fresco ante mutaciones que pueden venir de **múltiples orígenes** (otros componentes, otras pestañas, webhooks, el panel superadmin). Ejemplo de referencia: `hooks/use-producer-stock-summary.ts`.
-
-Convención para un hook SWR nuevo (`hooks/use-<recurso>.ts`):
-
-- El fetcher es un server action ya existente (no un `fetch` a una API route nueva) — el action ya resuelve `producerId`/scoping desde la sesión server-side, así que la key de cache puede ser un string fijo simple (nunca aceptar un `producerId`/`userId` del cliente para armar la key).
-- Exportar la key de cache (`export const X_KEY = "..."`) y un helper `refresh<Recurso>()` que envuelva `mutate(X_KEY)` de `swr`, para que los sitios de mutación no necesiten importar `swr` directamente.
-- Configurar `refreshInterval` + `revalidateOnFocus`/`revalidateOnReconnect` cuando el dato puede cambiar desde fuera de la sesión del cliente (webhooks, rutas de superadmin) — esto es una red de seguridad ante sitios de mutación que se olviden de llamar al `refresh`, no un reemplazo de esa llamada (la llamada explícita sigue siendo la que da feedback instantáneo).
-- El cache de SWR vive en memoria del tab del browser, no se persiste a disco — no es el mismo riesgo que la regla de arriba sobre no usar `localStorage`/`sessionStorage` con key fija (esa regla es sobre persistir borradores de usuario entre sesiones/reloads en una compu compartida; esto es cache de datos del servidor que se descarta al cerrar la pestaña).
+- **Zustand** — solo estado de UI local/efímero sin fuente de verdad en el servidor (ej. el buffer del editor de venues, `venue-map-editor/use-venue-editor-store.ts`).
+- **SWR** — datos server-derived que deben mantenerse frescos ante mutaciones de múltiples orígenes (ej. `hooks/use-producer-stock-summary.ts`). Fetcher = server action existente que resuelve el scoping desde la sesión; key fija exportada + helper `refresh<Recurso>()`; polling/focus solo como red de seguridad.
+- Convención completa (y por qué el cache de SWR no choca con la regla de `localStorage`): skill `client-state-management`.
 
 ## Migraciones de base de datos (Prisma Migrate)
 
@@ -137,6 +147,9 @@ Desde 2026-12-29 el schema se maneja **solo con migraciones** (`prisma/migration
 - **Cambio de schema (local):** editar `prisma/schema.prisma` → `pnpm db:migrate --name <descripcion_en_snake_case>` (= `prisma migrate dev`, crea la shadow DB sola en el Postgres local). Commitear la carpeta de la migración junto con el cambio de schema.
 - **Aplicar en otro entorno (producción/preview):** `pnpm db:deploy` (= `prisma migrate deploy`) con el `DATABASE_URL` de ese entorno. No corre automáticamente en el build de Vercel.
 - **Estado:** `pnpm db:status`.
+- **Guard:** `prisma.config.ts` bloquea `migrate dev`/`migrate reset`/`db push` contra cualquier host que no sea local (o `MIGRATE_DEV_ALLOWED_HOST`, para una branch de Neon de desarrollo). No desactivarlo.
+- **Neon:** el CLI usa `DIRECT_URL ?? DATABASE_URL`; contra Neon setear `DIRECT_URL` al host **sin** `-pooler` (Migrate usa advisory locks que el pooler rompe). El runtime sigue con el `DATABASE_URL` pooled.
+- Índices sobre tablas grandes (sin bloquear escrituras), renombres con `@@map` y cómo probar que no cambian la DB: skill `prisma-migrations`.
 - No editar una migración ya aplicada en alguna base (Prisma guarda su checksum). Si hay que corregir algo, crear una migración nueva.
 - La línea base tiene un ajuste manual al final (`ticket_orders.code` → `DROP NOT NULL`): Prisma genera `Int? @default(autoincrement())` como `SERIAL NOT NULL`, y sin ese ajuste reaplicar las migraciones desde cero no coincide con las bases reales.
 - **Pasar una base existente (creada con `db push`) a migraciones**, una sola vez por base, con el `DATABASE_URL` de esa base:
@@ -147,16 +160,17 @@ Desde 2026-12-29 el schema se maneja **solo con migraciones** (`prisma/migration
 
 ## MercadoPago (vinculación OAuth de cuentas de productoras)
 
-Cada productora cobra las entradas en **su propia** cuenta de MercadoPago (Checkout Pro). EYTickets **no retiene comisión** (no se usa `marketplace_fee`): la app OAuth de EYTickets existe solo para que vincular la cuenta sea un clic en vez de pegar un Access Token. La compra de stock (`TicketPackage`) es otra cosa: cobra en la cuenta propia de EYTickets con `MP_EYTICKETS_ACCESS_TOKEN`.
+Cada productora cobra las entradas en **su propia** cuenta de MercadoPago, **vinculada por OAuth** con la app (tipo marketplace) de EYTickets: la preferencia se crea con el token de esa cuenta. EYTickets **no retiene comisión** (no se usa `marketplace_fee`). **El modo viejo de Access Token pegado a mano se eliminó el 2026-12-29** (migración `20261230000000_remove_manual_mercadopago_tokens`: borró la columna `PaymentMethod.apiKey` y los métodos DIGITAL sin cuenta vinculada, y marcó a esas productoras con `Producer.mercadoPagoRelinkRequired` para que vean un banner hasta vincular). No reintroducirlo. La compra de stock (`StockPackage`) es otra cosa: cobra en la cuenta propia de EYTickets con `MP_EYTICKETS_ACCESS_TOKEN`.
 
-- **Feature flag por env vars** (`lib/api/mercadopago-config.ts`, único punto de decisión): con `MP_OAUTH_CLIENT_ID` + `MP_OAUTH_CLIENT_SECRET` + `MP_TOKEN_ENCRYPTION_KEY` (32 bytes base64) + `MP_SITE_URL` cargadas → botón "Vincular con MercadoPago". Si falta alguna → fallback al Access Token manual (`PaymentMethod.apiKey`, legacy). Con OAuth activo los tokens manuales **dejan de usarse para cobrar** (re-vinculación forzada, decisión de negocio); el webhook igual los acepta para no perder pagos en vuelo. Opcionales: `MP_OAUTH_TEST_MODE=true` (usuarios de prueba), `MP_WEBHOOK_SECRET` (valida `x-signature`), `CRON_SECRET` (cron de renovación). Redirect URI a registrar en la app de MP: `${MP_SITE_URL}/api/mercadopago/oauth/callback`.
-- **Tokens**: modelo `MercadoPagoAccount` (1:1 con un `PaymentMethod` DIGITAL), cifrados con AES-256-GCM (`lib/crypto/secret-box.ts`). **Solo** `lib/api/mercadopago-accounts.ts` lee/escribe tokens (`getSellerAccessToken`, refresh con `SELECT … FOR UPDATE` porque MP invalida el refresh token al primer uso). **NUNCA** seleccionar `apiKey` ni campos `*Enc` en queries que vuelvan al cliente: al cliente solo llega `SafePaymentMethod` (`types/payment-method.ts`, se arma con `toSafePaymentMethod` en `lib/api/payment-methods.ts`).
+- **Feature flag por env vars** (`lib/api/mercadopago-config.ts`, único punto de decisión): con `MP_OAUTH_CLIENT_ID` + `MP_OAUTH_CLIENT_SECRET` + `MP_TOKEN_ENCRYPTION_KEY` (32 bytes base64) + `MP_SITE_URL` cargadas → botón "Vincular con MercadoPago". Si falta alguna, MercadoPago **no está disponible** (no hay fallback): el diálogo de alta lo avisa y solo deja agregar transferencia. Opcionales: `MP_OAUTH_TEST_MODE=true` (usuarios de prueba), `MP_WEBHOOK_SECRET` (valida `x-signature`), `CRON_SECRET` (cron de renovación). Redirect URI a registrar en la app de MP: `${MP_SITE_URL}/api/mercadopago/oauth/callback`.
+- **Tokens**: modelo `MercadoPagoAccount` (1:1 con un `PaymentMethod` DIGITAL), cifrados con AES-256-GCM (`lib/crypto/secret-box.ts`). **Solo** `lib/api/mercadopago-accounts.ts` lee/escribe tokens (`getSellerAccessToken`, refresh con `SELECT … FOR UPDATE` porque MP invalida el refresh token al primer uso). **NUNCA** seleccionar campos `*Enc` en queries que vuelvan al cliente: al cliente solo llega `SafePaymentMethod` (`types/payment-method.ts`, se arma con `toSafePaymentMethod` en `lib/api/payment-methods.ts`).
 - **Flujo en popup, no redirect**: `ConnectMercadoPagoButton`/`useMercadoPagoLink` (`components/dashboard/connect-mercadopago-button.tsx`) abre `/api/mercadopago/oauth/start` en un popup → MP → `/api/mercadopago/oauth/callback` → `/vincular-mercadopago` (página fuera del dashboard) que avisa por `BroadcastChannel` (`lib/mercadopago-link-channel.ts`, con `flowId` por popup) y se cierra. Es popup porque el diálogo está embebido en el wizard de creación (estado solo en memoria). El `state` viaja en una cookie httpOnly cifrada y el callback exige que el usuario de la sesión sea el mismo que inició el flujo (computadoras compartidas).
 - **Reconectar** conserva el método y sus eventos asignados, pero se rechaza si la cuenta de MP es distinta (evita desviar la plata de un evento en venta). Si MP responde 401 (app revocada), la cuenta queda `NEEDS_RECONNECT` y MP deja de mostrarse en el checkout (`checkoutEventPaymentsWhere()` en las queries públicas).
 - **Renovación**: los tokens vencen a los 180 días. Cron diario `/api/cron/mercadopago-refresh` (`vercel.json`) renueva los que vencen en < 30 días; `getSellerAccessToken` refresca "lazy" como red de seguridad.
+- **Banner de re-vinculación**: `Producer.mercadoPagoRelinkRequired` → `MercadoPagoRelinkBanner` en el layout del dashboard (solo para quien tiene `payment-methods:view`). `upsertLinkedAccount` lo apaga al vincular cualquier cuenta.
 - **Checkout**: `createMercadoPagoOrder(orderId, buyerData)` (`lib/mercadopago.ts`) toma el monto de `Order.totalPrice` (calculado por `createSecureOrder`), **nunca** del cliente. El webhook (`app/api/mercadopago/pagos/route.ts`, `?o=<orderId>`) re-consulta el pago y valida orden (`external_reference`), cuenta (`collector_id`), monto y moneda antes de emitir.
 - **Emitir entradas sin cobrar**: `markOrderAsPaid`/`issueTickets` viven en `lib/api/order-payment.ts` y **no** se exportan desde `lib/actions.ts` — todo lo exportado desde un archivo `"use server"` es un endpoint público. No volver a exportar ahí funciones que marquen órdenes pagadas o creen entradas sin validar sesión/pago.
-- Al activar OAuth en producción: actualizar el paso "Métodos de pago" de `/docs/eventos/crear` (ver skill `docs-site`).
+- La guía `/docs/eventos/crear` ya describe la vinculación (paso "Pagos"); si cambia el flujo, actualizarla (skill `docs-site`).
 
 ## Documentación de usuario (`/docs`)
 

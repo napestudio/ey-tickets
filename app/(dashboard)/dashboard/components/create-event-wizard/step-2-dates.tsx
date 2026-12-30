@@ -175,8 +175,8 @@ export function Step2Dates({ initialData, onComplete, onBack }: Step2DatesProps)
               Selecciona la fecha y hora de finalización de venta de tickets.
             </p>
             <p className="text-xs text-muted-foreground">
-              La configuración individual por tipo de ticket se realiza en el
-              formulario de tipo de ticket.
+              La configuración individual por tipo de entrada se realiza en el
+              formulario de tipo de entrada.
             </p>
             <div className="flex gap-4 lg:flex-row">
               <FormField

@@ -119,6 +119,8 @@ describe("HeroMedia", () => {
     render(
       <HeroSection>
         <HeroMedia>
+          {/* Plain <img>: the test only checks that HeroMedia renders its children. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img alt="media" src="/img.jpg" />
         </HeroMedia>
       </HeroSection>

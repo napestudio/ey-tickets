@@ -71,7 +71,7 @@ export interface ProducerEventSummary {
   createdAt: Date;
 }
 
-export interface TicketPackageDetail {
+export interface StockPackageDetail {
   id: string;
   quantity: number;
   unitPrice: number;
@@ -118,12 +118,13 @@ export interface ProducerDetail {
   status: ProducerStatus;
   members: ProducerMemberDetail[];
   events: ProducerEventSummary[];
-  ticketPackages: TicketPackageDetail[];
+  /** JSON contract with the external superadmin panel: keep the key `ticketPackages`. */
+  ticketPackages: StockPackageDetail[];
   ticketTypes: TicketTypeSummary[];
   stockSummary: ProducerStockSummary;
 }
 
-export interface CreateTicketPackageInput {
+export interface CreateStockPackageInput {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
@@ -131,7 +132,7 @@ export interface CreateTicketPackageInput {
   notes?: string;
 }
 
-export interface TicketPackageSummary {
+export interface StockPackageSummary {
   id: string;
   producerId: string;
   quantity: number;

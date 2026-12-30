@@ -1,7 +1,7 @@
 import { getSession } from "@/lib/auth/get-session";
 import { redirect, notFound } from "next/navigation";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
-import { getEventById } from "@/lib/api/eventos";
+import { getEventHeader } from "@/lib/api/eventos";
 import { getEventVenue, getVenuesByProducerId } from "@/lib/api/venues";
 import { getTicketTypesByEventId } from "@/lib/api/ticket-types";
 import { EventVenueSetup } from "./components/event-venue-setup";
@@ -19,7 +19,7 @@ export default async function EventMapPage({ params }: Props) {
   const { id: eventId } = await params;
 
   const [event, eventVenue, venues, ticketTypes] = await Promise.all([
-    getEventById(eventId),
+    getEventHeader(eventId),
     getEventVenue(eventId),
     getVenuesByProducerId(session.user.producerId),
     getTicketTypesByEventId(eventId),

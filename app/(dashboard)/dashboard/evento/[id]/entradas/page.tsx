@@ -3,8 +3,11 @@ import Link from "next/link";
 import TicketsTab from "@/components/dashboard/event-details/tickets-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById } from "@/lib/actions";
-import { Evento } from "@/types/event";
+import { getEventHeader } from "@/lib/api/eventos";
+import {
+  getTicketTypeSalesStats,
+  getTicketTypesForClient,
+} from "@/lib/api/ticket-types";
 import { ArrowLeft } from "lucide-react";
 
 export default async function EntradasPage({
@@ -13,7 +16,11 @@ export default async function EntradasPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const evento = await getEventById(id);
+  const [evento, ticketTypes, salesByType] = await Promise.all([
+    getEventHeader(id),
+    getTicketTypesForClient(id),
+    getTicketTypeSalesStats(id),
+  ]);
 
   if (!evento) return null;
 
@@ -29,7 +36,11 @@ export default async function EntradasPage({
           Volver al evento
         </Link>
       </Button>
-      <TicketsTab evento={evento as unknown as Evento} />
+      <TicketsTab
+        eventId={evento.id}
+        ticketTypes={ticketTypes}
+        salesByType={salesByType}
+      />
     </div>
   );
 }

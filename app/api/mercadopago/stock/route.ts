@@ -1,4 +1,4 @@
-import { confirmTicketPackagePurchase } from "@/lib/api/ticket-stock";
+import { confirmStockPackagePurchase } from "@/lib/api/ticket-stock";
 import MercadoPagoConfig, { Payment } from "mercadopago";
 
 // GET: permite que MP y cualquier herramienta de diagnóstico verifiquen
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
           0,
         ) ?? null;
 
-      await confirmTicketPackagePurchase(packageId, {
+      await confirmStockPackagePurchase(packageId, {
         mpPaymentId: String(payment.id),
         mpDateApproved: payment.date_approved
           ? new Date(payment.date_approved)

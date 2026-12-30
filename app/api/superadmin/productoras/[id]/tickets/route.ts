@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateSuperadminRequest } from "@/lib/api/superadmin/auth";
 import {
-  createTicketPackage,
-  getTicketPackages,
-} from "@/lib/api/superadmin/tickets";
-import { CreateTicketPackageInput } from "@/types/superadmin";
+  createStockPackage,
+  getStockPackages,
+} from "@/lib/api/superadmin/stock-packages";
+import { CreateStockPackageInput } from "@/types/superadmin";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -25,7 +25,7 @@ export async function GET(
       );
     }
 
-    const packages = await getTicketPackages(id);
+    const packages = await getStockPackages(id);
     return NextResponse.json({ packages });
   } catch (error) {
     console.error("[superadmin/productoras/[id]/tickets] GET", error);
@@ -54,7 +54,7 @@ export async function POST(
       );
     }
 
-    const body: CreateTicketPackageInput = await req.json();
+    const body: CreateStockPackageInput = await req.json();
     const { quantity, unitPrice, totalPrice, expiresAt, notes } = body;
 
     if (!quantity || quantity <= 0) {
@@ -78,7 +78,7 @@ export async function POST(
       );
     }
 
-    const pkg = await createTicketPackage(id, {
+    const pkg = await createStockPackage(id, {
       quantity,
       unitPrice,
       totalPrice,

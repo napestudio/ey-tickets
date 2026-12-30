@@ -5,8 +5,8 @@ import { Textarea } from "@/components/website/ui/TextArea";
 
 /**
  * Convención de tokens:
- * Los bloques "size" y "border" mapean 1:1 con los tokens en tokens.ts.
- * Al agregar un valor nuevo a textSizeTokens o borderStateTokens,
+ * El bloque "size" mapea 1:1 con textSizeTokens en tokens.ts.
+ * Al agregar un valor nuevo a textSizeTokens,
  * agregar la fila correspondiente al it.each del bloque correcto en el mismo commit.
  *
  * Ejemplo — agregar border="warning":
@@ -28,16 +28,13 @@ describe("Textarea", () => {
     expect(screen.getByPlaceholderText("Escribí tu mensaje")).toBeInTheDocument();
   });
 
-  // ─── Borders — borderStateTokens ────────────────────────────────────────
-  // Al agregar un valor nuevo a borderStateTokens, agregar una fila acá.
-  // (repetir también en Input.test.tsx)
+  // ─── Borde ──────────────────────────────────────────────────────────────
+  // El prop `border` (borderStateTokens) se quitó del primitivo en e0c3604:
+  // el borde es siempre el default. Para estado de error usar className.
 
-  it.each([
-    ["default", "border-input"],
-    ["error",   "border-red-500"],
-  ] as const)("border=%s aplica la clase correcta", (border, cls) => {
-    render(<Textarea border={border} />);
-    expect(screen.getByRole("textbox")).toHaveClass(cls);
+  it("aplica el borde por defecto", () => {
+    render(<Textarea />);
+    expect(screen.getByRole("textbox")).toHaveClass("border", "border-input");
   });
 
   // ─── Sizes — textSizeTokens ──────────────────────────────────────────────
@@ -95,8 +92,13 @@ describe("Textarea", () => {
   });
 
   it("acepta aria-invalid en estado de error", () => {
-    render(<Textarea border="error" aria-invalid="true" />);
+    render(<Textarea aria-invalid="true" />);
     expect(screen.getByRole("textbox")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("el estado de error (aria-invalid) pinta el borde de rojo", () => {
+    render(<Textarea />);
+    expect(screen.getByRole("textbox")).toHaveClass("aria-invalid:border-red-500");
   });
 
   it("acepta rows para controlar la altura inicial", () => {

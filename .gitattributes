@@ -1,0 +1,4 @@
+# Prisma stores a checksum of every applied migration file. Force LF so a
+# Windows checkout with core.autocrlf=true does not change the bytes (and the
+# checksum) of migrations that were already applied to a database.
+prisma/migrations/** text eol=lf

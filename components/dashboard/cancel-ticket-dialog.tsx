@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -75,7 +77,7 @@ export function CancelTicketDialog({
     } catch (err) {
       toast({
         title:
-          err instanceof Error ? err.message : "Error al cancelar la entrada.",
+          getActionErrorMessage(err, "Error al cancelar la entrada."),
         variant: "destructive",
       });
     } finally {

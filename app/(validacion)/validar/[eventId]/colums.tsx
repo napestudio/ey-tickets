@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { TicketOrderType } from "@/types/tickets";
 import { ColumnDef } from "@tanstack/react-table";
@@ -23,11 +23,14 @@ function StatusSwitch({
   updateData: () => void;
   type?: "ESTADISTICAS" | "VALIDADOR";
 }) {
+  // Optimistic local value; it follows the server `status` whenever that prop
+  // changes (adjusted during render — React's pattern for this, no effect).
   const [isValidated, setIsValidated] = useState(status === "VALIDATED");
-
-  useEffect(() => {
+  const [prevStatus, setPrevStatus] = useState(status);
+  if (status !== prevStatus) {
+    setPrevStatus(status);
     setIsValidated(status === "VALIDATED");
-  }, [status]);
+  }
 
   async function changeStatus() {
     const newStatus = !isValidated;

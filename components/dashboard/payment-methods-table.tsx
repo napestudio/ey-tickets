@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import {
   MoreHorizontal,
@@ -94,7 +96,7 @@ export default function PaymentMethodsTable({
       toast({
         variant: "destructive",
         title: "Error inesperado",
-        description: (error as Error).message || "No se pudo eliminar",
+        description: getActionErrorMessage(error, "No se pudo eliminar"),
       });
     }
   };

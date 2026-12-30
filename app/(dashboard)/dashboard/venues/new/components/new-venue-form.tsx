@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createVenueAction } from "@/lib/actions";
@@ -28,7 +30,7 @@ export function NewVenueForm() {
       } catch (error) {
         toast({
           title: "Error al crear la sala",
-          description: error instanceof Error ? error.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(error, "Intentá de nuevo."),
           variant: "destructive",
         });
       }

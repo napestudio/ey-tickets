@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -49,7 +51,9 @@ const formSchema = z.object({
   //.refine((file) => file?.length == 1, "File is required."),
 });
 
-export default function CreateCodeForm({ events }: { events: any }) {
+type EventOption = { id: string; title: string };
+
+export default function CreateCodeForm({ events }: { events: EventOption[] }) {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const { toast } = useToast();
 
@@ -84,6 +88,7 @@ export default function CreateCodeForm({ events }: { events: any }) {
         toast({
           variant: "destructive",
           title: "error creando código",
+          description: getActionErrorMessage(error, undefined),
         });
         setIsLoading(false);
       });
@@ -92,7 +97,7 @@ export default function CreateCodeForm({ events }: { events: any }) {
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit((values: any) => onSubmit(values))}
+        onSubmit={form.handleSubmit((values) => onSubmit(values))}
         className="space-y-8 w-full"
       >
         <FormField
@@ -108,7 +113,7 @@ export default function CreateCodeForm({ events }: { events: any }) {
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                  {events.map((event: any) => (
+                  {events.map((event) => (
                     <SelectItem value={event.id} key={event.id}>
                       {event.title}
                     </SelectItem>

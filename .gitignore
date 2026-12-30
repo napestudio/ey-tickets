@@ -42,6 +42,8 @@ next-env.d.ts
 #
 /app/generated
 tmpclaude-*
-/.claude/
+# Claude Code: local settings and plans stay out of git; project skills are shared.
+/.claude/*
+!/.claude/skills/
 .claude/settings.json
 superadmin-tickets-api.md

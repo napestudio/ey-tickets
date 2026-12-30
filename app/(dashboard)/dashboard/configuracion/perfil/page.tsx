@@ -8,6 +8,7 @@ const ROLE_LABELS: Record<string, string> = {
   SUPERADMIN: "Super Admin",
   OWNER: "Propietario",
   ADMIN: "Administrador",
+  MANAGER: "Manager",
   SELLER: "Vendedor",
 };
 

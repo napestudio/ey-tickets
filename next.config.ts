@@ -1,13 +1,10 @@
 /** @type {import('next').NextConfig} */
 
 const nextConfig = {
-  env: {
-    apiKey: process.env.API_KEY,
-    // No agregar acá secretos de MercadoPago: `env` los inlinea en el bundle del cliente.
-    GOOGLE_ID: process.env.GOOGLE_ID,
-    GOOGLE_SECRET: process.env.GOOGLE_SECRET,
-    GOOGLE_MAPS_API_KEY: process.env.GOOGLE_MAPS_API_KEY,
-  },
+  // No usar `env` acá: inlinea los valores en cualquier bundle que los
+  // referencie, incluido el del navegador. El servidor lee process.env directo;
+  // lo público va con el prefijo NEXT_PUBLIC_. (Se sacaron API_KEY, GOOGLE_ID,
+  // GOOGLE_SECRET y GOOGLE_MAPS_API_KEY: nadie los leía.)
   experimental: {
     serverActions: {
       // Las fotos de celular reales (2-8MB) superan el límite default de 1MB

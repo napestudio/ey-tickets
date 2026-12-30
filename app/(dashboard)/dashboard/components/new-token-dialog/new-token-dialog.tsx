@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +17,7 @@ import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/components/ui/use-toast";
 import { createValidatorToken } from "@/lib/actions";
 import { Dices, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -32,11 +34,23 @@ const formSchema = z.object({
   notes: z.string().max(200, "No puede exceder los 200 caracteres").optional(),
 });
 
+const TOKEN_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@!";
+const TOKEN_LENGTH = 8;
+
+/**
+ * Validator token (grants access to the door app): cryptographically random
+ * (Web Crypto), with rejection sampling so every character is equally likely.
+ */
 function generateRandomCode() {
-  const characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@!";
+  const limit = 256 - (256 % TOKEN_CHARACTERS.length);
   let result = "";
-  for (let i = 0; i < 8; i++) {
-    result += characters.charAt(Math.floor(Math.random() * characters.length));
+  while (result.length < TOKEN_LENGTH) {
+    const bytes = crypto.getRandomValues(new Uint8Array(TOKEN_LENGTH * 2));
+    for (const byte of bytes) {
+      if (byte < limit && result.length < TOKEN_LENGTH) {
+        result += TOKEN_CHARACTERS[byte % TOKEN_CHARACTERS.length];
+      }
+    }
   }
   return result;
 }
@@ -53,13 +67,19 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
     },
   });
 
-  useEffect(() => {
-    setRandomCode(generateRandomCode());
-  }, []);
+  function handleOpenChange(nextOpen: boolean) {
+    // Fresh code and form on every open: `token` is unique, so reusing the
+    // previous code would make the next creation fail.
+    if (nextOpen) {
+      setRandomCode(generateRandomCode());
+      form.reset();
+    }
+    setOpen(nextOpen);
+  }
 
-  function onSubmit(values: z.infer<typeof formSchema>) {
+  async function onSubmit(values: z.infer<typeof formSchema>) {
     try {
-      createValidatorToken({
+      await createValidatorToken({
         token: randomCode,
         notes: values.notes || "",
         eventId,
@@ -72,12 +92,13 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
       toast({
         variant: "destructive",
         title: "Error creando el Token de validación",
+        description: getActionErrorMessage(error, undefined),
       });
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button size="sm">
           <Plus className="mr-2 h-4 w-4" />
@@ -102,7 +123,7 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
         </div>
         <Form {...form}>
           <form
-            onSubmit={form.handleSubmit((values: any) => onSubmit(values))}
+            onSubmit={form.handleSubmit(onSubmit)}
             className="space-y-8 w-full"
           >
             <FormField

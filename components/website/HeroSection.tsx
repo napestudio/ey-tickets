@@ -8,6 +8,7 @@ import { Title } from "./ui/Title";
 
 import type { TextColor, HeroBackground, ButtonVariant } from "@/components/website/ui/lib/design-system/types";
 import { Paragraph } from "./ui/Paragraph";
+import { colorTokens } from "@/components/website/ui/lib/design-system/tokens";
 
 // ─── Context ──────────────────────────────────────────────────────────────────
 
@@ -161,8 +162,8 @@ const HeroTitle = React.forwardRef<HTMLHeadingElement, HeroTitleProps>(
       <Title
         ref={ref}
         as="h1"
-        color={color ?? textMap[background].title}
-        className={cn("tracking-tight", className)}
+        // Title no longer takes a color prop: apply the resolved color as a class.
+        className={cn(colorTokens[color ?? textMap[background].title], "tracking-tight", className)}
         role="heading"
         aria-level={1}
         {...props}
@@ -181,8 +182,7 @@ const HeroSubTitle = React.forwardRef<HTMLHeadingElement, HeroTitleProps>(
       <Title
         ref={ref}
         as="h2"
-        color={color ?? textMap[background].title}
-        className={cn("tracking-tight", className)}
+        className={cn(colorTokens[color ?? textMap[background].title], "tracking-tight", className)}
         role="heading"
         aria-level={2}
         {...props}
@@ -204,8 +204,8 @@ const HeroDescription = React.forwardRef<HTMLElement, HeroDescriptionProps>(
     return (
       <Paragraph
         size="sm"
-        color={color ?? textMap[background].description}
-        className={cn("max-w-prose", className)}
+        // Paragraph no longer takes a color prop: apply the resolved color as a class.
+        className={cn(colorTokens[color ?? textMap[background].description], "max-w-prose", className)}
         {...props}
       />
     );

@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
 
 import { useEffect, useState } from "react";
@@ -59,7 +61,7 @@ const formSchema = z.object({
 
 interface DiscountCodeDialogProps {
   children: React.ReactNode;
-  evento: Evento;
+  evento: Pick<Evento, "id">;
   code?: DiscountCode;
 }
 
@@ -108,6 +110,7 @@ export function DiscountCodeDialog({
           toast({
             variant: "destructive",
             title: "error editado código",
+            description: getActionErrorMessage(error, undefined),
           });
           setOpen(false);
           setIsLoading(false);
@@ -132,6 +135,7 @@ export function DiscountCodeDialog({
           toast({
             variant: "destructive",
             title: "error creando código",
+            description: getActionErrorMessage(error, undefined),
           });
           setIsLoading(false);
         });
@@ -155,11 +159,12 @@ export function DiscountCodeDialog({
             title: "Código borrado!",
           });
         })
-        .catch((error: string) => {
+        .catch((error) => {
           setOpen(false);
           toast({
             variant: "destructive",
             title: "Error eliminado el codigo",
+            description: getActionErrorMessage(error, undefined),
           });
         });
     } catch (error) {}
@@ -175,12 +180,12 @@ export function DiscountCodeDialog({
           <DialogDescription>
             {code
               ? "Editar o eliminar este código"
-              : "Este código agrega un porcentaje de descuento en la compra de cualquier tipo de ticket"}
+              : "Este código agrega un porcentaje de descuento en la compra de cualquier tipo de entrada"}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
-            onSubmit={form.handleSubmit((values: any) => onSubmit(values))}
+            onSubmit={form.handleSubmit((values) => onSubmit(values))}
             className="space-y-8 w-full"
           >
             <FormField

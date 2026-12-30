@@ -35,7 +35,7 @@ export default async function TicketStockPage({
   // Aquí solo consultamos el estado en BD para mostrar un mensaje al usuario.
   let alertStatus: "success" | "pending" | null = null;
   if (external_reference) {
-    const pkg = await prisma.ticketPackage.findFirst({
+    const pkg = await prisma.stockPackage.findFirst({
       where: { id: external_reference, producerId: pid },
       select: { paymentStatus: true },
     });
@@ -57,7 +57,7 @@ export default async function TicketStockPage({
       <div className="flex flex-col md:flex-row items-start justify-between gap-4">
         <DashboardHeader
           title="Stock de Tickets"
-          subtitle="Podés comprar por paquete o la cantidad que necesites. Los tipos de ticket consumen directamente del stock."
+          subtitle="Podés comprar por paquete o la cantidad que necesites. Los tipos de entrada consumen directamente del stock."
         />
       </div>
 

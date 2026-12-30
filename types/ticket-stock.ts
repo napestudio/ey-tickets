@@ -1,15 +1,15 @@
-export type TicketPackageStatus = "ACTIVE" | "EXPIRED" | "CANCELED";
+export type StockPackageStatus = "ACTIVE" | "EXPIRED" | "CANCELED";
 
-export type TicketPackagePaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+export type StockPackagePaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
 
-export type TicketPackage = {
+export type StockPackage = {
   id: string;
   producerId: string;
   quantity: number;
   unitPrice: number;
   totalPrice: number;
-  status: TicketPackageStatus;
-  paymentStatus: TicketPackagePaymentStatus;
+  status: StockPackageStatus;
+  paymentStatus: StockPackagePaymentStatus;
   purchasedAt: Date;
   expiresAt: Date | null;
   notes: string | null;
@@ -28,7 +28,7 @@ export type TicketPackage = {
   updatedAt: Date;
 };
 
-export type MemberTicketAllocation = {
+export type MemberStockAllocation = {
   id: string;
   producerId: string;
   userId: string;

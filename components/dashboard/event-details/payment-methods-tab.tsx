@@ -11,7 +11,7 @@ import { getSafeEventPayments } from "@/lib/api/payment-methods";
 import { isOrgManager } from "@/lib/permissions";
 
 interface PaymentMethodsTabProps {
-  evento: Evento;
+  evento: Pick<Evento, "id" | "producerId">;
   session: Session;
 }
 

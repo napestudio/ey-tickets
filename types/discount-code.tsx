@@ -15,5 +15,5 @@ export interface DiscountCode {
   expiresAt: Date;
   status: GlobalStatus;
   discount: number;
-  event?: any;
+  event?: { title: string } | null;
 }

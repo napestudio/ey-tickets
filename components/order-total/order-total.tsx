@@ -2,11 +2,10 @@
 
 import { Order } from "@/types/order";
 import { TicketType } from "@/types/tickets";
-import { useEffect, useState } from "react";
 import { formatPrice } from "@/lib/utils";
 
 type props = {
-  order?: Partial<Order>;
+  order?: Partial<Order> & { appliedDiscountPercent?: number | null };
   groupedEventDates: string;
   groupedTicketDates: string;
   ticketType?: Partial<TicketType> | undefined;
@@ -20,26 +19,19 @@ export default function OrderTotal({
   ticketType,
   serviceCharge = 0,
 }: props) {
-  const [hasDiscount, setHasDiscount] = useState<boolean>(false);
-  const [discountPercent, setDiscountPercent] = useState<number | null>(null);
+  // Show the amounts stored on the order when it was created (the same ones
+  // that get charged) instead of recomputing them here: a client-side
+  // recalculation drifted from the server, e.g. a free ticket type with a
+  // price loaded showed that price while the order was charged 0.
+  const subtotal = order?.subtotal ?? 0;
+  const discountAmount = order?.discountAmount ?? 0;
+  const serviceChargeAmount = order?.serviceChargeAmount ?? 0;
+  const total = order?.totalPrice ?? 0;
 
-  useEffect(() => {
-    const matchingCode = order?.event?.discountCode?.find(
-      (discount) => discount.id === order.discountCode
-    );
-    if (matchingCode) {
-      setHasDiscount(true);
-      setDiscountPercent(matchingCode.discount);
-    }
-  }, [order]);
-
-  const subtotal = ticketType?.price! * order?.quantity!;
-  const discountAmount = hasDiscount ? subtotal * (discountPercent! / 100) : 0;
-  const afterDiscount = subtotal - discountAmount;
-  const serviceChargeAmount = serviceCharge
-    ? (afterDiscount * serviceCharge) / 100
-    : 0;
-  const total = afterDiscount + serviceChargeAmount;
+  // Only used for the "(N%)" label. The server sends just the % of the code
+  // applied to this order (never the event's list of codes).
+  const discountPercent = order?.appliedDiscountPercent ?? null;
+  const hasDiscount = discountAmount > 0;
 
   return (
     <div className="flex flex-col gap-3 text-white w-full">
@@ -61,16 +53,20 @@ export default function OrderTotal({
           <span>{formatPrice(subtotal)}</span>
         </div>
 
-        {hasDiscount && discountPercent !== null && (
+        {hasDiscount && (
           <div className="flex justify-between text-sm text-ey-turquoise">
-            <span>Descuento ({discountPercent}%)</span>
+            <span>
+              Descuento{discountPercent !== null && ` (${discountPercent}%)`}
+            </span>
             <span>-{formatPrice(discountAmount)}</span>
           </div>
         )}
 
-        {serviceCharge > 0 && (
+        {serviceChargeAmount > 0 && (
           <div className="flex justify-between text-sm text-white/50">
-            <span>Costo de servicio ({serviceCharge}%)</span>
+            <span>
+              Costo de servicio{serviceCharge > 0 && ` (${serviceCharge}%)`}
+            </span>
             <span>+{formatPrice(serviceChargeAmount)}</span>
           </div>
         )}

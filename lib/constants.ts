@@ -8,3 +8,10 @@ export const SITE_URL =
 export const SITE_DESCRIPTION = "Plataforma de venta de entradas online";
 
 export const WELCOME_TICKET_PACKAGE_QUANTITY = 30;
+
+/**
+ * Payment window of a pending order. Shared by the MercadoPago preference
+ * expiration (server) and the OrderTimeOut countdown (client), so it lives in
+ * this client-safe module.
+ */
+export const ORDER_PAYMENT_WINDOW_MS = 15 * 60 * 1000;

@@ -1,21 +1,22 @@
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import QuickSaleForm from "@/components/dashboard/quick-sale-form";
 import { Button } from "@/components/ui/button";
-import { getEventById, getSoldTicketsByType } from "@/lib/actions";
-import { getCashPaymentMethodIdByEvent } from "@/lib/api/payment-methods";
+import { getCommittedUnitsByEvent } from "@/lib/api/ticket-availability";
+import { getEventForSale } from "@/lib/api/eventos";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 async function getPageData(id: string) {
-  const evento = await getEventById(id);
+  // Both loaders only need the event id from the URL: run them together. The
+  // cash payment method is resolved by createQuickSaleOrder on the server.
+  const [evento, soldTickets] = await Promise.all([
+    getEventForSale(id),
+    // Units paid, awaiting transfer or in an open checkout (not sellable).
+    getCommittedUnitsByEvent(id),
+  ]);
   if (!evento) return null;
 
-  const [soldTickets, cashPaymentMethodId] = await Promise.all([
-    getSoldTicketsByType(evento.id),
-    getCashPaymentMethodIdByEvent(id),
-  ]);
-
-  return { evento, soldTickets, cashPaymentMethodId };
+  return { evento, soldTickets };
 }
 
 export default async function VentaRapidaPage({
@@ -30,7 +31,7 @@ export default async function VentaRapidaPage({
     return <p>Evento no encontrado.</p>;
   }
 
-  const { evento, soldTickets, cashPaymentMethodId } = data;
+  const { evento, soldTickets } = data;
 
   const tickets = (evento.ticketTypes ?? [])
     .filter((t) => t.status !== "DELETED" && t.status !== "INACTIVE")
@@ -61,7 +62,6 @@ export default async function VentaRapidaPage({
           eventId={evento.id}
           eventTitle={evento.title}
           soldTickets={soldTickets}
-          cashPaymentMethodId={cashPaymentMethodId ?? undefined}
         />
       </div>
     </div>

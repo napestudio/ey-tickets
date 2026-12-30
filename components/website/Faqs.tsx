@@ -1,7 +1,9 @@
 
 import FaqButton from "./FaqButton";
 
-export const faqs: any[] = [
+export type Faq = { question: string; answer: string };
+
+export const faqs: Faq[] = [
   {
     question: "¿Cómo abono el servicio?",
     answer: "Para abonar el servicio, puedes utilizar cualquiera de nuestros métodos de pago disponibles en la sección de pagos.",

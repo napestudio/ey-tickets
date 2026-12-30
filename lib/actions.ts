@@ -1,5 +1,27 @@
 "use server";
 
+import {
+  UserError,
+  getActionErrorMessage,
+  isUserError,
+  rethrowUnlessUserError,
+} from "@/lib/user-error";
+import {
+  DISCOUNT_CODE_UNITS_MESSAGE,
+  MAX_UNITS_WITH_DISCOUNT_CODE,
+  activeDiscountPercent,
+  priceOrder,
+} from "@/lib/order-pricing";
+import {
+  assertCheckoutAllowed,
+  getCheckoutClientHash,
+} from "@/lib/api/checkout-limits";
+import {
+  RESERVATION_TX_OPTIONS,
+  markSoldOutIfFull,
+  reserveTicketUnits,
+} from "@/lib/api/ticket-availability";
+
 import * as Eventos from "@/lib/api/eventos";
 import { computeEventEndDate } from "@/lib/api/eventos";
 import * as Orders from "@/lib/api/orders";
@@ -53,9 +75,21 @@ import {
   uploadImage as cloudinaryUpload,
   deleteImage as cloudinaryDelete,
 } from "@/lib/cloudinary-upload";
-import { TicketOrder } from "@prisma/client";
+import { OrderStatus, Prisma, TicketOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { serialize } from "@/lib/serialize";
+import {
+  assertProducerOperational,
+  isProducerBlocked,
+  requireDiscountCodeAccess,
+  requireEventAccess,
+  requireEventVenueAccess,
+  requirePermission,
+  requireProducerAdmin,
+  requireTicketOrdersAccess,
+  requireTicketTypeAccess,
+  requireUser,
+} from "@/lib/auth/action-guards";
 import { jsPDF } from "jspdf";
 import { getSession } from "@/lib/auth/get-session";
 import { SITE_URL } from "@/lib/constants";
@@ -106,36 +140,20 @@ export type Evento = {
   website?: string | null;
 };
 
-export async function createEvent(data: Evento) {
-  let eventId = null;
-  const { producerId, ...rest } = data;
-  const eventEndDate = computeEventEndDate(data.dates);
-  const result = await Eventos.createEvent({
-    ...rest,
-    eventEndDate,
-    producer: { connect: { id: producerId } },
-  } as any);
-  eventId = result.id;
-
-  revalidatePath("/dashboard");
-  revalidatePath("/eventos");
-  revalidatePath("/");
-
-  if (eventId) {
-    redirect(`/dashboard/evento/${eventId}`);
-  }
-}
-
 export async function createEventAndReturnId(
   data: Evento,
 ): Promise<{ eventId: string }> {
-  const { producerId, ...rest } = data;
+  // The producer always comes from the session, never from the client payload.
+  const session = await requirePermission("events:create");
+  const producerId = session.user.producerId;
+  if (!producerId) throw new UserError("Sin productora asignada.");
+  const { producerId: _clientProducerId, ...rest } = data;
   const eventEndDate = computeEventEndDate(data.dates);
   const result = await Eventos.createEvent({
     ...rest,
     eventEndDate,
     producer: { connect: { id: producerId } },
-  } as any);
+  });
 
   revalidatePath("/dashboard");
   revalidatePath("/eventos");
@@ -145,25 +163,28 @@ export async function createEventAndReturnId(
 }
 
 export async function updateEvent(data: Partial<Evento>, eventId: string) {
+  await requireEventAccess(eventId, "events:edit");
+  // Never let the client move the event to another producer.
+  const { producerId: _producerId, ...fields } = data;
   try {
-    const eventEndDate = data.dates
-      ? computeEventEndDate(data.dates)
+    const eventEndDate = fields.dates
+      ? computeEventEndDate(fields.dates)
       : undefined;
     const result = await Eventos.updateEvent(eventId, {
-      ...data,
+      ...fields,
       ...(eventEndDate !== undefined ? { eventEndDate } : {}),
     });
-    revalidatePath(`/dashboard/evento/${result.id}/edit`);
-    revalidatePath(`/dashboard/evento/${result.id}`);
+    revalidatePath(`/dashboard/evento/${result.id}`, "layout");
     revalidatePath(`/eventos/${result.slug}`);
     revalidatePath("/eventos");
     revalidatePath(`/`);
   } catch (error) {
-    throw new Error("Error editando el evento");
+    rethrowUnlessUserError(error, "Error editando el evento");
   }
 }
 
 export async function cancelEvent(eventId: string) {
+  await requireEventAccess(eventId, "events:edit");
   const data = { status: "CANCELED" };
   try {
     const result = await Eventos.updateEvent(eventId, data as Evento);
@@ -171,11 +192,12 @@ export async function cancelEvent(eventId: string) {
     revalidatePath(`/eventos/${result.slug}`);
     revalidatePath("/eventos");
   } catch (error) {
-    throw new Error("Error cancelando el evento");
+    rethrowUnlessUserError(error, "Error cancelando el evento");
   }
 }
 
 export async function deleteEvent(eventId: string) {
+  await requireEventAccess(eventId, "events:edit");
   try {
     const data = { status: "DELETED" };
     const result = await Eventos.updateEvent(eventId, data as Evento);
@@ -184,49 +206,35 @@ export async function deleteEvent(eventId: string) {
     revalidatePath("/eventos");
     return result;
   } catch (error) {
-    throw new Error("Error editando el evento");
+    rethrowUnlessUserError(error, "Error editando el evento");
   }
 }
 
 // Para el sitio
-export async function getSingleEventById(eventId: string) {
-  const result = await Eventos.getSingleEvent(eventId);
-  return serialize(result);
-}
-
 export async function getSingleEventBySlug(slug: string) {
   const result = await Eventos.getSingleEventBySlug(slug);
   return serialize(result);
 }
 // Para el dashboard
 export async function getEventById(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   const result = await Eventos.getEventById(eventId);
   return serialize(result);
 }
 export async function getEventForOverview(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   const result = await Eventos.getEventForOverview(eventId);
   return serialize(result);
 }
-export async function getEventsByMemberId(userId: string) {
+async function getEventsByMemberId(userId: string) {
   const result = await Eventos.getEventsByMemberId(userId);
   return serialize(result);
 }
 
-/** @deprecated Use getEventsByMemberId instead */
-export async function getEventsBySellerId(sellerId: string) {
-  return getEventsByMemberId(sellerId);
-}
-
-export async function getEventIdByToken(token: string) {
-  try {
-    const result = await ValidatorToken.getEventByToken(token);
-    return result;
-  } catch (error) {
-    throw new Error("Error");
-  }
-}
-
-export async function getStats({
+// Internal helper, deliberately NOT exported: an exported function in this
+// "use server" file is a server action anyone can call, and this one has no
+// auth (it exposed sold count and revenue of any event or ticket type).
+async function getStats({
   ticketTypeId,
   eventId,
 }: {
@@ -237,28 +245,28 @@ export async function getStats({
     const result = await Eventos.getStats({ ticketTypeId, eventId });
     return serialize(result);
   } catch (error) {
-    throw new Error("Error trayendo estadisticas");
+    rethrowUnlessUserError(error, "Error trayendo estadisticas");
   }
 }
 
-export async function getOrdersByEvent(eventId: string) {
+async function getOrdersByEvent(eventId: string) {
   try {
     const result = await Orders.getOrdersByEvent(eventId);
     return serialize(result);
   } catch (error) {
-    throw new Error("Error");
+    rethrowUnlessUserError(error, "Error");
   }
 }
 
-export async function getOrderTicketsByEvent(eventId: string) {
+async function getOrderTicketsByEvent(eventId: string) {
   try {
     const result = await TicketOrders.getOrderTicketsByEvent(eventId);
     return serialize(result);
   } catch (error) {
-    throw new Error("Error GET order tickets");
+    rethrowUnlessUserError(error, "Error GET order tickets");
   }
 }
-export async function getTicketOrdersByEventId(eventId: string) {
+async function getTicketOrdersByEventId(eventId: string) {
   try {
     const result = await TicketOrders.getTicketOrdersByEventId(eventId);
     const response = {
@@ -269,54 +277,43 @@ export async function getTicketOrdersByEventId(eventId: string) {
     };
     return response;
   } catch (error) {
-    throw new Error("Error GET order tickets");
+    rethrowUnlessUserError(error, "Error GET order tickets");
   }
 }
 
-export async function getTicketTypesByEventId(eventId: string) {
+async function getTicketTypesByEventId(eventId: string) {
   try {
     const result = await TicketTypes.getTicketTypesByEventId(eventId);
     return serialize(result);
   } catch (error) {
-    throw new Error("Error en getTicketTypesByEventId");
+    rethrowUnlessUserError(error, "Error en getTicketTypesByEventId");
   }
 }
 
 export async function getTicketTypesWithStatsByEventId(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   try {
     return serialize(await TicketTypes.getTicketTypesWithStatsByEventId(eventId));
   } catch (error) {
-    throw new Error("Error en getTicketTypesWithStatsByEventId");
-  }
-}
-
-export async function getTyicketTypeById(ticketTypeId: string) {
-  try {
-    const result = await TicketTypes.getTicketTypesById(ticketTypeId);
-    return serialize(result);
-  } catch (error) {
-    throw new Error("Error en getTicketTypesByEventId");
+    rethrowUnlessUserError(error, "Error en getTicketTypesWithStatsByEventId");
   }
 }
 
 export async function getTicketTypeWithSoldCount(ticketTypeId: string) {
+  await requireTicketTypeAccess(ticketTypeId, "events:view");
   try {
     return serialize(await TicketTypes.getTicketTypeWithSoldCount(ticketTypeId));
   } catch (error) {
-    throw new Error(
-      error instanceof Error
-        ? error.message
-        : "Error trayendo el tipo de ticket",
-    );
+    rethrowUnlessUserError(error, "Error trayendo el tipo de ticket");
   }
 }
 
-export async function getRemainingTicketsByProducer(producerId: string) {
+async function getRemainingTicketsByProducer(producerId: string) {
   try {
     const result = await TicketTypes.getRemainingTicketsByProducer(producerId);
     return result;
   } catch (error) {
-    throw new Error("Error trayendo limite de tickets");
+    rethrowUnlessUserError(error, "Error trayendo limite de tickets");
   }
 }
 
@@ -324,34 +321,18 @@ export async function getRemainingTicketsForEvent(
   eventId: string,
   producerId: string,
 ) {
+  await requireEventAccess(eventId, "events:view");
   try {
     return await TicketStock.getRemainingTicketsForEvent(eventId, producerId);
   } catch (error) {
-    throw new Error("Error trayendo disponibilidad del evento");
-  }
-}
-
-export async function getMaxInvitesPerEvent(producerId: string) {
-  try {
-    const result = await TicketOrders.getMaxInvitesPerEvent(producerId);
-    return result;
-  } catch (error) {
-    throw new Error("Error trayendo limite de invitaciones");
-  }
-}
-
-export async function getUsedInvitesByProducer(producerId: string) {
-  try {
-    const result = await TicketOrders.getUsedInvitesByProducer(producerId);
-    return result;
-  } catch (error) {
-    throw new Error("Error trayendo limite de invitaciones");
+    rethrowUnlessUserError(error, "Error trayendo disponibilidad del evento");
   }
 }
 
 export async function createTicketType(data: TicketType) {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  assertProducerOperational(session.user);
   const createdById = session.user.id;
 
   const dataWithCreator = { ...data, createdById };
@@ -359,10 +340,10 @@ export async function createTicketType(data: TicketType) {
   try {
     const event = await Eventos.getEventById(data.eventId);
     if (!event?.producerId) {
-      throw new Error("El evento no tiene una productora asignada.");
+      throw new UserError("El evento no tiene una productora asignada.");
     }
     if (session.user.producerId !== event.producerId) {
-      throw new Error("No autorizado.");
+      throw new UserError("No autorizado.");
     }
     await TicketTypes.createTicketTypeWithLimit(
       dataWithCreator,
@@ -370,9 +351,7 @@ export async function createTicketType(data: TicketType) {
       createdById,
     );
   } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : "Error creando el TicketType",
-    );
+    rethrowUnlessUserError(error, "Error creando el TicketType");
   }
 
   revalidatePath(`/dashboard/evento/ticket-types/${data.eventId}`);
@@ -383,25 +362,25 @@ export async function updateTicketType(
   ticketId: string,
 ) {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  assertProducerOperational(session.user);
 
   try {
     const current = await prisma.ticketType.findUniqueOrThrow({
       where: { id: ticketId },
-      select: { event: { select: { producerId: true } } },
+      select: { eventId: true, event: { select: { producerId: true } } },
     });
     if (session.user.producerId !== current.event.producerId) {
-      throw new Error("No autorizado.");
+      throw new UserError("No autorizado.");
     }
 
     await TicketTypes.updateTicketTypeWithLimit(ticketId, data);
-    revalidatePath(`/dashboard/evento/${data.eventId}`);
+    // eventId from the DB, not from `data`: callers like the entradas cards
+    // only send { status } and used to revalidate /dashboard/evento/undefined.
+    revalidatePath(`/dashboard/evento/${current.eventId}`, "layout");
+    revalidatePath(`/dashboard/evento/ticket-types/${current.eventId}`);
   } catch (error) {
-    throw new Error(
-      error instanceof Error
-        ? error.message
-        : "Error editando el tipo de ticket",
-    );
+    rethrowUnlessUserError(error, "Error editando el tipo de ticket");
   }
 }
 
@@ -411,10 +390,11 @@ export async function adjustTicketStock(
   reason?: string,
 ) {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  assertProducerOperational(session.user);
 
   const { id: performedById, producerId } = session.user;
-  if (!producerId) throw new Error("Sin productora asignada.");
+  if (!producerId) throw new UserError("Sin productora asignada.");
 
   try {
     const result = await TicketTypes.adjustTicketTypeStock(
@@ -427,16 +407,18 @@ export async function adjustTicketStock(
     const ticketType = await TicketTypes.getTicketTypesById(ticketTypeId);
     if (ticketType) {
       revalidatePath(`/dashboard/evento/ticket-types/${ticketType.eventId}`);
+      // Includes the edit page where the adjustment is made (no client-side
+      // router.refresh() needed — it caused a second full render).
+      revalidatePath(`/dashboard/evento/${ticketType.eventId}`, "layout");
     }
     return result;
   } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : "Error ajustando el stock.",
-    );
+    rethrowUnlessUserError(error, "Error ajustando el stock.");
   }
 }
 
 export async function getTicketStockMovements(ticketTypeId: string) {
+  await requireTicketTypeAccess(ticketTypeId, "events:view");
   return TicketTypes.getStockMovementsByTicketType(ticketTypeId);
 }
 
@@ -446,8 +428,7 @@ export async function cancelTicketOrderAction(
   details?: string,
   refunded: boolean = false,
 ) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  const session = await requireTicketOrdersAccess([ticketOrderId], "events:edit");
 
   const result = await TicketOrders.cancelTicketOrder(
     ticketOrderId,
@@ -458,31 +439,29 @@ export async function cancelTicketOrderAction(
   );
 
   if (!result.success) {
-    throw new Error(result.error ?? "Error al cancelar el ticket.");
+    throw new UserError(result.error ?? "Error al cancelar el ticket.");
   }
 
   revalidatePath("/dashboard");
   return result;
 }
 
-export type CreateOrderType = {
+/**
+ * What the box office form sends. Status, prices and payment method are NOT
+ * part of it: createCashOrder resolves them on the server.
+ */
+export type CashOrderInput = {
   ticketTypeId: string;
-  status: string;
-  quantity: number;
   eventId: string;
+  quantity: number;
+  /** Discount code id picked in the form (validated against the event). */
   hasCode: boolean;
   discountCode: string | undefined;
-  totalPrice: number;
-  subtotal?: number;
-  discountAmount?: number;
-  serviceChargeAmount?: number;
   name?: string;
   lastName?: string;
   email?: string;
   phone?: string;
   dni?: string;
-  paymentMethodId?: string;
-  seatId?: string;
 };
 
 export type CreateSecureOrderInput = {
@@ -502,8 +481,8 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
       where: { id: input.seatId },
       select: { status: true, tableCapacity: true, venueSectorId: true, eventVenueId: true },
     });
-    if (!seat) throw new Error("Asiento no encontrado.");
-    if (seat.status !== "HELD") throw new Error("El asiento no está reservado. Volvé a seleccionarlo.");
+    if (!seat) throw new UserError("Asiento no encontrado.");
+    if (seat.status !== "HELD") throw new UserError("El asiento no está reservado. Volvé a seleccionarlo.");
 
     // Verify the ticketTypeId matches the sector mapping — prevents price manipulation
     const sectorMapping = await prisma.eventSectorMapping.findUnique({
@@ -516,7 +495,7 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
       select: { ticketTypeId: true },
     });
     if (!sectorMapping || sectorMapping.ticketTypeId !== input.ticketTypeId) {
-      throw new Error("El tipo de ticket no corresponde al sector de este asiento.");
+      throw new UserError("El tipo de ticket no corresponde al sector de este asiento.");
     }
 
     // TABLE: quantity = tableCapacity (whole table = N tickets); ROW: 1
@@ -544,79 +523,84 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
       where: { id: input.eventId },
       select: {
         producer: {
-          select: { configuration: { select: { serviceCharge: true } } },
+          select: { status: true, configuration: { select: { serviceCharge: true } } },
         },
       },
     }),
   ]);
 
-  if (!ticketType) throw new Error("Tipo de ticket no encontrado.");
+  if (isProducerBlocked(event?.producer.status)) {
+    throw new UserError("Las ventas de este evento están pausadas.");
+  }
+
+  if (!ticketType) throw new UserError("Tipo de ticket no encontrado.");
   if (ticketType.eventId !== input.eventId)
-    throw new Error("El ticket no pertenece a este evento.");
+    throw new UserError("El ticket no pertenece a este evento.");
   if (
     ticketType.status === "INACTIVE" ||
     ticketType.status === "DELETED" ||
     ticketType.status === "SOLDOUT"
   )
-    throw new Error("Este tipo de ticket no está disponible.");
+    throw new UserError("Este tipo de ticket no está disponible.");
   if (ticketType.endDate && ticketType.endDate < new Date())
-    throw new Error("Este tipo de ticket ha expirado.");
+    throw new UserError("Este tipo de ticket ha expirado.");
 
   // Only enforce limitPerSale for non-seat orders; seat quantity is determined by the seat itself
   if (!input.seatId) {
     const maxQty = ticketType.limitPerSale ?? 10;
     if (input.quantity < 1 || input.quantity > maxQty)
-      throw new Error(`La cantidad debe ser entre 1 y ${maxQty}.`);
+      throw new UserError(`La cantidad debe ser entre 1 y ${maxQty}.`);
   }
 
-  let discountPercent = 0;
-  let appliedCodeId: string | undefined;
-  if (
-    discountCodeRecord &&
-    discountCodeRecord.status === "ACTIVE" &&
-    (!discountCodeRecord.expiresAt || discountCodeRecord.expiresAt > new Date())
-  ) {
-    discountPercent = discountCodeRecord.discount ?? 0;
-    appliedCodeId = discountCodeRecord.id;
+  const discountPercent = activeDiscountPercent(discountCodeRecord);
+  const appliedCodeId = discountPercent > 0 ? discountCodeRecord?.id : undefined;
+  // Also for seats: a whole table with a code would get the discount on N units.
+  if (discountPercent > 0 && effectiveQuantity > MAX_UNITS_WITH_DISCOUNT_CODE) {
+    throw new UserError(DISCOUNT_CODE_UNITS_MESSAGE);
   }
-
-  const serviceChargeRate =
-    event?.producer?.configuration?.serviceCharge ?? 0;
 
   // Entrada gratuita: el total tiene que ser 0 aunque el tipo tenga un precio
   // cargado (createFreeTicket y el checkout dependen de este total).
-  const unitPrice = ticketType.isFree ? 0 : Number(ticketType.price);
-  const baseSubtotal = unitPrice * effectiveQuantity;
-  const discountAmount = discountPercent
-    ? (baseSubtotal * discountPercent) / 100
-    : 0;
-  const afterDiscount = baseSubtotal - discountAmount;
-  const serviceChargeAmount = serviceChargeRate
-    ? (afterDiscount * serviceChargeRate) / 100
-    : 0;
-  const totalPrice = afterDiscount + serviceChargeAmount;
-
-  const orderData: CreateOrderType = {
-    ticketTypeId: input.ticketTypeId,
-    status: "PENDING",
+  const pricing = priceOrder({
+    unitPrice: Number(ticketType.price),
+    isFree: ticketType.isFree,
     quantity: effectiveQuantity,
-    eventId: input.eventId,
-    hasCode: discountPercent > 0,
-    discountCode: appliedCodeId,
-    totalPrice,
-    subtotal: baseSubtotal,
-    discountAmount,
-    serviceChargeAmount,
-    paymentMethodId: input.paymentMethodId,
-    seatId: input.seatId,
-  };
+    discountPercent,
+    serviceChargeRate: event?.producer?.configuration?.serviceCharge ?? 0,
+  });
+
+  // Hash of the buyer's IP: caps open checkouts per client and event, so a
+  // script cannot hold the whole stock with unpaid reservations.
+  const clientHash = await getCheckoutClientHash();
 
   let orderId: string | null = null;
   try {
-    const result = await Orders.createOrder(orderData);
-    orderId = result.id;
-  } catch {
-    throw new Error("Error creando la orden.");
+    // Reserve the units and create the PENDING order in one transaction: they
+    // stay reserved for the 15-minute payment window (ticket-availability.ts).
+    const created = await prisma.$transaction(async (tx) => {
+      if (clientHash) await assertCheckoutAllowed(tx, input.eventId, clientHash);
+      await reserveTicketUnits(tx, input.ticketTypeId, effectiveQuantity);
+      return tx.order.create({
+        data: {
+          ticketTypeId: input.ticketTypeId,
+          status: "PENDING",
+          quantity: effectiveQuantity,
+          eventId: input.eventId,
+          hasCode: discountPercent > 0,
+          discountCode: appliedCodeId,
+          ...pricing,
+          paymentMethodId: input.paymentMethodId,
+          seatId: input.seatId,
+          checkoutClientHash: clientHash,
+        },
+        select: { id: true },
+      });
+    }, RESERVATION_TX_OPTIONS);
+    orderId = created.id;
+  } catch (error) {
+    if (isUserError(error)) throw error;
+    console.error(error);
+    throw new UserError("No se pudo crear la orden. Intentá de nuevo.");
   }
 
   if (orderId) {
@@ -630,21 +614,84 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
  */
 async function requireEventSeller(eventId: string) {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
-  if (!can(session.user, "events:sell")) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  if (!can(session.user, "events:sell")) throw new UserError("No autorizado.");
+  assertProducerOperational(session.user);
   const event = await prisma.event.findUnique({
     where: { id: eventId },
     select: { producerId: true },
   });
-  if (!event) throw new Error("Evento no encontrado");
+  if (!event) throw new UserError("Evento no encontrado");
   assertEventBelongsToProducer(event.producerId, session.user);
   return session;
 }
 
-export async function createCashOrder(data: CreateOrderType) {
+/**
+ * Venta en boletería (efectivo). Del formulario se usan solo el tipo de
+ * entrada, la cantidad, el código elegido y los datos del comprador: el
+ * estado, el precio y el método de pago se resuelven acá (antes se guardaba
+ * el total que mandaba el navegador y no se verificaba que el tipo de entrada
+ * fuera de este evento).
+ */
+export async function createCashOrder(data: CashOrderInput) {
   await requireEventSeller(data.eventId);
+  const [ticketType, event, code, cashPaymentMethodId] = await Promise.all([
+    prisma.ticketType.findUnique({
+      where: { id: data.ticketTypeId },
+      select: { eventId: true, status: true, price: true, isFree: true },
+    }),
+    prisma.event.findUnique({
+      where: { id: data.eventId },
+      select: { producer: { select: { configuration: { select: { serviceCharge: true } } } } },
+    }),
+    data.hasCode && data.discountCode
+      ? prisma.discountCode.findFirst({
+          where: { id: data.discountCode, eventId: data.eventId },
+          select: { id: true, status: true, expiresAt: true, discount: true },
+        })
+      : Promise.resolve(null),
+    PaymentMethod.getCashPaymentMethodIdByEvent(data.eventId),
+  ]);
+  if (!ticketType || ticketType.eventId !== data.eventId) {
+    throw new UserError("El tipo de entrada no es de este evento.");
+  }
+  if (ticketType.status === "DELETED") {
+    throw new UserError("Este tipo de entrada no está disponible.");
+  }
+  const discountPercent = activeDiscountPercent(code);
+  if (discountPercent > 0 && data.quantity > MAX_UNITS_WITH_DISCOUNT_CODE) {
+    throw new UserError(DISCOUNT_CODE_UNITS_MESSAGE);
+  }
+  const pricing = priceOrder({
+    unitPrice: Number(ticketType.price),
+    isFree: ticketType.isFree,
+    quantity: data.quantity,
+    discountPercent,
+    serviceChargeRate: event?.producer?.configuration?.serviceCharge ?? 0,
+  });
+
   try {
-    const result = await Orders.createOrder(data);
+    const result = await prisma.$transaction(async (tx) => {
+      await reserveTicketUnits(tx, data.ticketTypeId, data.quantity);
+      return tx.order.create({
+        data: {
+          ticketTypeId: data.ticketTypeId,
+          eventId: data.eventId,
+          status: "PAID",
+          quantity: data.quantity,
+          hasCode: discountPercent > 0,
+          discountCode: discountPercent > 0 ? code?.id : undefined,
+          ...pricing,
+          name: data.name,
+          lastName: data.lastName,
+          email: data.email,
+          phone: data.phone,
+          dni: data.dni,
+          paymentMethodId: cashPaymentMethodId ?? undefined,
+        },
+        include: { ticketType: true },
+      });
+    }, RESERVATION_TX_OPTIONS);
     if (result) {
       const dates = JSON.parse(result.ticketType.dates!);
       const is2x1 = result.ticketType.buyGet === 2;
@@ -671,7 +718,7 @@ export async function createCashOrder(data: CreateOrderType) {
       await issueTickets(ticketsData);
     }
   } catch (error) {
-    throw new Error("Error creando la order");
+    rethrowUnlessUserError(error, "Error creando la order");
   }
 }
 
@@ -679,41 +726,48 @@ export async function createQuickSaleOrder(input: {
   ticketTypeId: string;
   quantity: number;
   eventId: string;
-  paymentMethodId?: string;
 }): Promise<{ ticketIds: string[]; generatedAt: string }> {
   await requireEventSeller(input.eventId);
-  const event = await Eventos.getEventById(input.eventId);
+  // Door sales are cash: the event's cash method is resolved here (it used to
+  // take whatever payment method id the browser sent).
+  const cashPaymentMethodId = await PaymentMethod.getCashPaymentMethodIdByEvent(input.eventId);
+  // Light loader (prices already as numbers); getEventById pulled payments, codes, etc.
+  const event = await Eventos.getEventForSale(input.eventId);
   if (!event) {
-    throw new Error("Evento no encontrado");
+    throw new UserError("Evento no encontrado");
   }
   if (!event.producer?.email) {
-    throw new Error("La productora no tiene email configurado");
+    throw new UserError("La productora no tiene email configurado");
   }
 
   const ticketType = event.ticketTypes.find(
     (tt) => tt.id === input.ticketTypeId
   );
-  const totalPrice = ticketType ? ticketType.price * input.quantity : 0;
-
-  const orderData: CreateOrderType = {
-    ticketTypeId: input.ticketTypeId,
-    status: "PAID",
-    quantity: input.quantity,
-    eventId: input.eventId,
-    hasCode: false,
-    discountCode: undefined,
-    totalPrice,
-    name: "Venta Puerta",
-    lastName: event.title,
-    email: event.producer.email,
-    dni: "12345678",
-    paymentMethodId: input.paymentMethodId,
-  };
-
-  const result = await Orders.createOrder(orderData);
-  if (!result) {
-    throw new Error("Error creando la orden");
+  // It used to go on with price 0 when the ticket type was not this event's.
+  if (!ticketType) {
+    throw new UserError("El tipo de entrada no es de este evento.");
   }
+  const totalPrice = ticketType.isFree ? 0 : ticketType.price * input.quantity;
+
+  const result = await prisma.$transaction(async (tx) => {
+    await reserveTicketUnits(tx, input.ticketTypeId, input.quantity);
+    return tx.order.create({
+      data: {
+        ticketTypeId: input.ticketTypeId,
+        status: "PAID",
+        quantity: input.quantity,
+        eventId: input.eventId,
+        hasCode: false,
+        totalPrice,
+        name: "Venta Puerta",
+        lastName: event.title,
+        email: event.producer!.email,
+        dni: "12345678",
+        paymentMethodId: cashPaymentMethodId ?? undefined,
+      },
+      include: { ticketType: true },
+    });
+  }, RESERVATION_TX_OPTIONS);
 
   const generatedAt = new Date();
   const dates: DatesType[] = JSON.parse(result.ticketType.dates!);
@@ -741,26 +795,12 @@ export async function createQuickSaleOrder(input: {
   });
 
   const createdTickets = await TicketOrders.createTicketOrder(ticketsData);
-
-  if (createdTickets.length > 0) {
-    const stats = await getStats({ ticketTypeId: result.ticketTypeId });
-    if (stats.totalSold >= createdTickets[0].ticketType?.quantity!) {
-      updateTicketType({ status: "SOLDOUT" }, result.ticketTypeId);
-    }
-  }
+  await markSoldOutIfFull(result.ticketTypeId);
 
   return {
     ticketIds: createdTickets.map((t) => t.id),
     generatedAt: generatedAt.toISOString(),
   };
-}
-
-export async function getOrderById(orderId: string) {
-  try {
-    return serialize(await Orders.getOrderById(orderId));
-  } catch (error) {
-    throw new Error("Error get order by id");
-  }
 }
 
 /**
@@ -773,80 +813,125 @@ export async function expireOrder(orderId: string) {
 }
 
 export async function getAllUsersByProducerId(producerId: string) {
+  const session = await requirePermission("users:view");
+  if (!session.user.isSuperAdmin && session.user.producerId !== producerId) {
+    throw new UserError("No autorizado.");
+  }
   try {
     const result = await Users.getUsersByProducerId(producerId);
     return result;
   } catch (error) {}
 }
 
-/** @deprecated Use getAllUsersByProducerId instead */
-export async function getAllUsersByClientId(producerId: string) {
-  return getAllUsersByProducerId(producerId);
-}
-
 export async function getUsersByType(
   producerId: string,
   role: OrganizationRole,
 ) {
+  const session = await requirePermission("settings:view");
+  if (!session.user.isSuperAdmin && session.user.producerId !== producerId) {
+    throw new UserError("No autorizado.");
+  }
   try {
     const result = await Users.getUsersByProducerAndRole(producerId, role);
     return result;
   } catch (error) {
-    throw new Error("Error trayendo usuarios por rol");
+    rethrowUnlessUserError(error, "Error trayendo usuarios por rol");
   }
 }
 
-export async function getAllUsersButAdmins() {
-  try {
-    const result = await Users.getAllUsers();
-    return result;
-  } catch (error) {}
-}
-
-export async function updateUser(data: any, userEmail: string) {
+async function updateUser(data: Prisma.UserUpdateInput, userEmail: string) {
   try {
     const result = await Users.updateUser(data, userEmail);
     revalidatePath(`/dashboard/evento/${result.id}`);
   } catch (error) {
-    throw new Error("Error editando el usuario");
+    rethrowUnlessUserError(error, "Error editando el usuario");
   }
 }
 
-export async function updateUserById(data: Partial<User>, userId: string) {
+async function updateUserById(data: Partial<User>, userId: string) {
   try {
     const result = await Users.updateUserById(data, userId);
     revalidatePath(`/dashboard/configuracion/usuarios/`);
     return result;
   } catch (error) {
-    throw new Error("Error editando el usuario");
+    rethrowUnlessUserError(error, "Error editando el usuario");
   }
 }
 
+const ROLE_RANK: Record<OrganizationRole, number> = {
+  OWNER: 4,
+  ADMIN: 3,
+  MANAGER: 2,
+  SELLER: 1,
+};
+
+/** Same rule the invite dialog shows: OWNER → ADMIN/MANAGER/SELLER, ADMIN → MANAGER/SELLER. */
+function canAssignRole(
+  actorRole: string | null,
+  isSuperAdmin: boolean,
+  role: OrganizationRole,
+): boolean {
+  if (isSuperAdmin) return true;
+  if (actorRole === "OWNER") return role !== "OWNER";
+  if (actorRole === "ADMIN") return role === "MANAGER" || role === "SELLER";
+  return false;
+}
+
+/**
+ * OWNER/ADMIN managing another member of THEIR producer, with a lower role
+ * (an ADMIN cannot touch an OWNER/ADMIN) and never themselves. With
+ * `newRole`, also checks the role can be assigned.
+ */
+async function requireMemberManagement(userId: string, newRole?: OrganizationRole) {
+  const { session, producerId } = await requireProducerAdmin();
+  if (userId === session.user.id) throw new UserError("No podés modificar tu propio usuario.");
+  const member = await prisma.producerMember.findUnique({
+    where: { userId },
+    select: { producerId: true, role: true, user: { select: { email: true } } },
+  });
+  if (!member || member.producerId !== producerId) throw new UserError("Usuario no encontrado.");
+  const { role: actorRole, isSuperAdmin } = session.user;
+  if (!isSuperAdmin) {
+    const actorRank = actorRole && actorRole !== "SUPERADMIN" ? ROLE_RANK[actorRole] : 0;
+    if (ROLE_RANK[member.role] >= actorRank) {
+      throw new UserError("No podés modificar a un usuario con ese rol.");
+    }
+  }
+  if (newRole && !canAssignRole(actorRole, isSuperAdmin, newRole)) {
+    throw new UserError("No podés asignar ese rol.");
+  }
+  return { email: member.user.email };
+}
+
 export async function updateUserRole(userId: string, role: OrganizationRole) {
+  await requireMemberManagement(userId, role);
   try {
     await Users.updateUserRole(userId, role);
     revalidatePath(`/dashboard/configuracion/usuarios/`);
   } catch (error) {
-    throw new Error("Error actualizando rol del usuario");
+    rethrowUnlessUserError(error, "Error actualizando rol del usuario");
   }
 }
 
-export async function deleteUser(userId: string, userEmail: string) {
+export async function deleteUser(userId: string, _clientEmail: string) {
+  // The email used to clean up invitations comes from the DB, not the client.
+  const target = await requireMemberManagement(userId);
   try {
-    const result = await Users.deleteUser(userId, userEmail);
+    const result = await Users.deleteUser(userId, target.email ?? "");
 
     revalidatePath(`/dashboard/configuracion/usuarios`);
     return result;
   } catch (error) {
-    throw new Error("Error eliminando el usuario");
+    rethrowUnlessUserError(error, "Error eliminando el usuario");
   }
 }
 
 // ─────────────────────────────────────────────
 // PAYMENT METHODS
 // Todas las actions resuelven la productora desde la sesión: nunca aceptar
-// producerId/creatorId del cliente. Nunca devolver apiKey ni tokens (usar
-// SafePaymentMethod).
+// producerId/creatorId del cliente. Nunca devolver tokens (usar
+// SafePaymentMethod). MercadoPago solo se agrega vinculando la cuenta por OAuth
+// (el Access Token manual se eliminó el 2026-12-29).
 // ─────────────────────────────────────────────
 
 type PaymentMethodActor = {
@@ -856,14 +941,17 @@ type PaymentMethodActor = {
   canManageAll: boolean;
 };
 
-async function requirePaymentMethodActor(): Promise<PaymentMethodActor> {
+async function requirePaymentMethodActor(
+  { write = false }: { write?: boolean } = {},
+): Promise<PaymentMethodActor> {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
   const { id, producerId, role, isSuperAdmin } = session.user;
-  if (!producerId) throw new Error("Sin productora asignada.");
+  if (!producerId) throw new UserError("Sin productora asignada.");
   if (!isSuperAdmin && !isOrgManager(role)) {
-    throw new Error("No tenés permisos para gestionar métodos de pago.");
+    throw new UserError("No tenés permisos para gestionar métodos de pago.");
   }
+  if (write) assertProducerOperational(session.user);
   return {
     userId: id,
     producerId,
@@ -881,7 +969,7 @@ async function requireManageablePaymentMethod(
     method.producerId !== actor.producerId ||
     (!actor.canManageAll && method.creatorId !== actor.userId)
   ) {
-    throw new Error("Método de pago no encontrado.");
+    throw new UserError("Método de pago no encontrado.");
   }
   return method;
 }
@@ -892,7 +980,7 @@ async function requireEventOfActor(actor: PaymentMethodActor, eventId: string) {
     select: { producerId: true },
   });
   if (!event || event.producerId !== actor.producerId) {
-    throw new Error("Evento no encontrado.");
+    throw new UserError("Evento no encontrado.");
   }
 }
 
@@ -901,7 +989,7 @@ async function requireSellerOfProducer(userId: string, producerId: string) {
     where: { userId, producerId },
     select: { id: true },
   });
-  if (!member) throw new Error("El vendedor no pertenece a la productora.");
+  if (!member) throw new UserError("El vendedor no pertenece a la productora.");
 }
 
 function toPaymentMethodFields(data: PaymentMethodData) {
@@ -912,8 +1000,6 @@ function toPaymentMethodFields(data: PaymentMethodData) {
         name: data.name,
         enabled: data.enabled,
         commissionPercentage: data.commissionPercentage,
-        // vacío = mantener el token actual (edición)
-        ...(data.apiKey ? { apiKey: data.apiKey } : {}),
       };
     case "TRANSFER":
       return {
@@ -941,7 +1027,10 @@ function revalidatePaymentMethodPages() {
   revalidatePath("/dashboard/punto-de-venta");
 }
 
-/** Config de vinculación para los diálogos: OAuth activo o fallback manual. */
+/**
+ * Config for the dialogs: whether the EYTickets MercadoPago OAuth app is
+ * configured (env vars). Without it MercadoPago cannot be added at all.
+ */
 export async function getMercadoPagoLinkConfig() {
   await requirePaymentMethodActor();
   return { oauthEnabled: isMercadoPagoOAuthEnabled() };
@@ -950,21 +1039,15 @@ export async function getMercadoPagoLinkConfig() {
 export async function createPaymentMethod(
   input: PaymentMethodInput,
 ): Promise<SafePaymentMethod> {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   const data = paymentMethodInputSchema.parse(input);
 
   if (data.type === "CASH") {
-    throw new Error("Los puntos de venta se crean desde Punto de venta.");
+    throw new UserError("Los puntos de venta se crean desde Punto de venta.");
   }
   if (data.type === "DIGITAL") {
-    if (isMercadoPagoOAuthEnabled()) {
-      throw new Error(
-        'Vinculá tu cuenta con el botón "Vincular con MercadoPago".',
-      );
-    }
-    if (!data.apiKey) {
-      throw new Error("Ingresá el Access Token de MercadoPago.");
-    }
+    // DIGITAL methods are created only by the OAuth callback (upsertLinkedAccount).
+    throw new UserError('Vinculá tu cuenta con el botón "Vincular con MercadoPago".');
   }
 
   const method = await PaymentMethod.createPaymentMethod({
@@ -979,7 +1062,7 @@ export async function createPaymentMethod(
 export async function createPuntoDeVenta(
   input: PointOfSaleInput,
 ): Promise<SafePaymentMethod> {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   const data = pointOfSaleInputSchema.parse(input);
   await requireSellerOfProducer(data.userId, actor.producerId);
 
@@ -996,17 +1079,12 @@ export async function updatePaymentMethod(
   input: PaymentMethodInput,
   paymentMethodId: string,
 ): Promise<SafePaymentMethod> {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   const current = await requireManageablePaymentMethod(actor, paymentMethodId);
   const data = paymentMethodInputSchema.parse(input);
 
   if (data.type !== current.type) {
-    throw new Error("No se puede cambiar el tipo del método de pago.");
-  }
-  if (data.type === "DIGITAL" && data.apiKey && isMercadoPagoOAuthEnabled()) {
-    throw new Error(
-      'Los tokens manuales ya no se usan: vinculá la cuenta con "Vincular cuenta".',
-    );
+    throw new UserError("No se puede cambiar el tipo del método de pago.");
   }
   if (data.type === "CASH") {
     await requireSellerOfProducer(data.userId, actor.producerId);
@@ -1021,7 +1099,7 @@ export async function updatePaymentMethod(
 }
 
 export async function deletePaymentMethod(paymentMethodId: string) {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   await requireManageablePaymentMethod(actor, paymentMethodId);
   try {
     const result =
@@ -1029,16 +1107,16 @@ export async function deletePaymentMethod(paymentMethodId: string) {
     revalidatePaymentMethodPages();
     return result;
   } catch (error) {
-    throw new Error("Error eliminando metodo de pago");
+    rethrowUnlessUserError(error, "Error eliminando metodo de pago");
   }
 }
 
 /** Desvincula la cuenta de MercadoPago (borra los tokens). El método queda sin poder cobrar. */
 export async function unlinkMercadoPagoPaymentMethod(paymentMethodId: string) {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   const method = await requireManageablePaymentMethod(actor, paymentMethodId);
   if (method.type !== "DIGITAL") {
-    throw new Error("Solo se puede desvincular un método de MercadoPago.");
+    throw new UserError("Solo se puede desvincular un método de MercadoPago.");
   }
   await unlinkMercadoPagoAccount(paymentMethodId, actor.producerId);
   revalidatePaymentMethodPages();
@@ -1053,7 +1131,7 @@ export async function assignPaymentMethodsToEvent({
   eventId,
   paymentMethodIds,
 }: AssignPaymentMethodsInput) {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   await requireEventOfActor(actor, eventId);
   try {
     const result = await PaymentMethod.assignPaymentMethodsToEvent({
@@ -1062,9 +1140,7 @@ export async function assignPaymentMethodsToEvent({
     });
     return result;
   } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : "Error asignando método de pago",
-    );
+    rethrowUnlessUserError(error, "Error asignando método de pago");
   }
 }
 
@@ -1077,7 +1153,7 @@ export async function unassignPaymentMethodFromEvent({
   eventId,
   paymentMethodId,
 }: UnassignInput) {
-  const actor = await requirePaymentMethodActor();
+  const actor = await requirePaymentMethodActor({ write: true });
   await requireEventOfActor(actor, eventId);
   try {
     const methods = await PaymentMethod.unassignPaymentMethodFromEvent({
@@ -1086,7 +1162,7 @@ export async function unassignPaymentMethodFromEvent({
     });
     return methods;
   } catch (error) {
-    throw new Error("Error quitando método de pago");
+    rethrowUnlessUserError(error, "Error quitando método de pago");
   }
 }
 
@@ -1096,7 +1172,7 @@ export async function unassignPaymentMethodFromEvent({
  */
 export async function getMyPaymentMethods(): Promise<SafePaymentMethod[]> {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
   // Vendedores (SELLER) no gestionan métodos de pago: lista vacía, sin error,
   // para no romper páginas que pueden abrir (detalle de evento, etc.)
   if (!session.user.isSuperAdmin && !isOrgManager(session.user.role)) return [];
@@ -1137,19 +1213,19 @@ export async function createFreeTicket(
     },
   });
   if (!order || order.status !== "PENDING") {
-    throw new Error("La orden ya no está disponible.");
+    throw new UserError("La orden ya no está disponible.");
   }
   const isFree =
     order.ticketType.isFree || Number(order.totalPrice ?? 0) === 0;
-  if (!isFree) throw new Error("Esta orden no es gratuita.");
+  if (!isFree) throw new UserError("Esta orden no es gratuita.");
 
   const saved = await Orders.saveBuyerData(orderId, buyer);
-  if (saved.count === 0) throw new Error("La orden ya no está disponible.");
+  if (saved.count === 0) throw new UserError("La orden ya no está disponible.");
 
   try {
     await markOrderAsPaid(orderId);
   } catch (error) {
-    throw new Error("Error creando free ticket");
+    rethrowUnlessUserError(error, "Error creando free ticket");
   }
   revalidatePath(`/orders/${orderId}`);
 }
@@ -1165,10 +1241,10 @@ export async function createTransferOrder(
     where: { id: orderId },
     select: { eventId: true, seatId: true },
   });
-  if (!order) throw new Error("Orden no encontrada.");
+  if (!order) throw new UserError("Orden no encontrada.");
   // El mapa de asientos no soporta esperas largas de transferencia (el hold expira rápido)
   if (order.seatId) {
-    throw new Error("Las compras con asiento no se pueden pagar por transferencia.");
+    throw new UserError("Las compras con asiento no se pueden pagar por transferencia.");
   }
   const assigned = await prisma.eventPayment.findFirst({
     where: {
@@ -1178,13 +1254,22 @@ export async function createTransferOrder(
     },
     select: { id: true },
   });
-  if (!assigned) throw new Error("Método de pago no disponible para este evento.");
+  if (!assigned) throw new UserError("Método de pago no disponible para este evento.");
 
+  // Only a PENDING order still inside its payment window (its units are
+  // reserved) can become a transfer, which then holds them until confirmed.
   const updated = await Orders.markOrderAwaitingTransfer(orderId, {
     ...buyer,
     paymentMethodId,
   });
-  if (updated.count === 0) return; // orden ya procesada/expirada, no-op
+  if (updated.count === 0) {
+    const current = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { status: true },
+    });
+    if (current?.status === "AWAITING_TRANSFER") return; // double click: no-op
+    throw new UserError("La orden venció. Volvé a elegir tus entradas.");
+  }
 
   const fullOrder = await Orders.getOrderById(orderId);
   if (!fullOrder || !fullOrder.email) return;
@@ -1215,13 +1300,18 @@ export async function createTransferOrder(
 // TRANSFER ORDER CONFIRMATION (producer dashboard)
 // ─────────────────────────────────────────────
 
+/**
+ * Confirming a transfer issues tickets on the producer's word that the money
+ * arrived in its bank account: OWNER/ADMIN/MANAGER only (events:edit), not
+ * SELLER (it used to check only that the event was the producer's). Allowed
+ * while the producer is suspended: it settles purchases already made.
+ */
+async function requireTransferManager(eventId: string) {
+  return requireEventAccess(eventId, "events:edit", { allowBlockedProducer: true });
+}
+
 export async function getPendingTransferOrdersAction(eventId: string) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
-  const event = await Eventos.getEventById(eventId);
-  if (!event || event.producerId !== session.user.producerId) {
-    throw new Error("No autorizado.");
-  }
+  await requireTransferManager(eventId);
   const orders = await Orders.getPendingTransferOrdersByEvent(eventId);
   return orders.map((order) => ({
     id: order.id,
@@ -1237,12 +1327,7 @@ export async function getPendingTransferOrdersAction(eventId: string) {
 }
 
 export async function confirmTransferOrderAction(orderId: string, eventId: string) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
-  const event = await Eventos.getEventById(eventId);
-  if (!event || event.producerId !== session.user.producerId) {
-    throw new Error("No autorizado.");
-  }
+  const session = await requireTransferManager(eventId);
 
   const confirmed = await prisma.order.updateMany({
     where: { id: orderId, eventId, status: "AWAITING_TRANSFER" },
@@ -1257,12 +1342,7 @@ export async function confirmTransferOrderAction(orderId: string, eventId: strin
 }
 
 export async function cancelTransferOrderAction(orderId: string, eventId: string) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
-  const event = await Eventos.getEventById(eventId);
-  if (!event || event.producerId !== session.user.producerId) {
-    throw new Error("No autorizado.");
-  }
+  await requireTransferManager(eventId);
 
   await prisma.order.updateMany({
     where: { id: orderId, eventId, status: "AWAITING_TRANSFER" },
@@ -1271,7 +1351,7 @@ export async function cancelTransferOrderAction(orderId: string, eventId: string
   revalidatePath(`/dashboard/evento/${eventId}/transferencias`);
 }
 
-export async function sendTicketMail(tickets: TicketOrderType[]) {
+async function sendTicketMail(tickets: TicketOrderType[]) {
   const qrTickets: QrTicketEmailData[] = [];
   const eventData = await Eventos.getEventById(tickets[0].eventId!);
 
@@ -1293,7 +1373,7 @@ export async function sendTicketMail(tickets: TicketOrderType[]) {
   });
 }
 
-export async function setQrCode(ticketId = "") {
+async function setQrCode(ticketId = "") {
   return `${process.env.BASE_URL}/api/tickets/qr/${ticketId}`;
 }
 
@@ -1303,43 +1383,45 @@ export async function validateTicketById(
   sessionId: string
 ) {
   const session = await ValidatorToken.getActiveSession(sessionId);
-  if (!session) {
-    throw new Error("Sesión de validación inválida o expirada");
+  if (!session || session.eventId !== eventId) {
+    throw new UserError("Sesión de validación inválida o expirada");
   }
   try {
     return await TicketOrders.atomicValidateTicket(ticketId, eventId, sessionId);
   } catch (error) {
-    throw new Error("Error validando el ticket");
+    rethrowUnlessUserError(error, "Error validando el ticket");
   }
 }
 
 export async function invalidateTicketById(ticketId: string, sessionId: string) {
   const session = await ValidatorToken.getActiveSession(sessionId);
   if (!session) {
-    throw new Error("Sesión de validación inválida o expirada");
+    throw new UserError("Sesión de validación inválida o expirada");
   }
   try {
-    return await TicketOrders.atomicInvalidateTicket(ticketId, sessionId);
+    return await TicketOrders.atomicInvalidateTicket(ticketId, sessionId, session.eventId);
   } catch (error) {
-    throw new Error("Error invalidando el ticket");
+    rethrowUnlessUserError(error, "Error invalidando el ticket");
   }
 }
 
 export async function getAllUserConfiguration(userId: string) {
+  const session = await requireUser();
+  if (session.user.id !== userId) throw new UserError("No autorizado.");
   try {
     const result = await Configuration.getAllUserConfiguration(userId);
     return result;
   } catch (error) {
-    throw new Error("Error get notificaciones");
+    rethrowUnlessUserError(error, "Error get notificaciones");
   }
 }
 
-export async function createUserConfiguration(userId: string) {
+async function createUserConfiguration(userId: string) {
   try {
     const result = await Configuration.createUserConfiguration(userId);
     return result;
   } catch (error) {
-    throw new Error("Error creando configuracion del usuario");
+    rethrowUnlessUserError(error, "Error creando configuracion del usuario");
   }
 }
 
@@ -1348,6 +1430,15 @@ export async function updateUserConfiguration(
   configId: string,
   userId: string,
 ) {
+  const session = await requireUser();
+  if (session.user.id !== userId) throw new UserError("No autorizado.");
+  if (configId) {
+    const config = await prisma.userConfiguration.findUnique({
+      where: { id: configId },
+      select: { userId: true },
+    });
+    if (!config || config.userId !== session.user.id) throw new UserError("No autorizado.");
+  }
   try {
     if (!configId) {
       const resp = await Configuration.createUserConfiguration(userId);
@@ -1358,7 +1449,7 @@ export async function updateUserConfiguration(
 
     revalidatePath(`/dashboard/configuracion`);
   } catch (error) {
-    throw new Error("Error editando la configuracion");
+    rethrowUnlessUserError(error, "Error editando la configuracion");
   }
 }
 
@@ -1367,49 +1458,92 @@ export async function getServiceCharge(producerId: string) {
     const result = await Configuration.getProducerConfiguration(producerId);
     return result?.serviceCharge ?? 0;
   } catch (error) {
-    throw new Error("Error trayendo service charge");
+    rethrowUnlessUserError(error, "Error trayendo service charge");
   }
 }
 
 export async function createDiscountCode(data: DiscountCode) {
-  let codeId = null;
+  if (!data.eventId) throw new UserError("Falta el evento del código.");
+  await requireEventAccess(data.eventId, "events:edit");
   try {
     const result = await Code.createDiscountCode(data);
 
     revalidatePath(`/dashboard/evento/${result.eventId}`);
   } catch (error) {
-    throw new Error("Error creando el código de descuento");
+    rethrowUnlessUserError(error, "Error creando el código de descuento");
   }
 }
 
-export async function updateDiscountCode(data: DiscountCode, eventId: string) {
+export async function updateDiscountCode(
+  data: DiscountCode,
+  discountCodeId: string,
+) {
+  const { eventId } = await requireDiscountCodeAccess(discountCodeId, "events:edit");
   try {
-    const result = await Code.updateDiscountCode(eventId, data);
+    // The code stays in its event: ignore a client-sent eventId.
+    const result = await Code.updateDiscountCode(discountCodeId, { ...data, eventId });
     revalidatePath(`/dashboard/evento/${result.eventId}`);
   } catch (error) {
-    throw new Error("Error editando el evento");
+    rethrowUnlessUserError(error, "Error editando el evento");
   }
 }
 
-export async function deleteDiscountCode(eventId: string) {
+export async function deleteDiscountCode(discountCodeId: string) {
+  await requireDiscountCodeAccess(discountCodeId, "events:edit");
   try {
     const data = { status: "DELETED" };
-    const result = await Code.updateDiscountCode(eventId, data as DiscountCode);
+    const result = await Code.updateDiscountCode(discountCodeId, data as DiscountCode);
 
     revalidatePath(`/dashboard/evento/${result.eventId}`);
     return result;
   } catch (error) {
-    throw new Error("Error editando el evento");
+    rethrowUnlessUserError(error, "Error editando el evento");
   }
 }
 
-export async function getDiscountCodeById(eventId: string) {
+export async function getDiscountCodeById(discountCodeId: string) {
+  await requireDiscountCodeAccess(discountCodeId, "events:view");
   try {
-    const result = await Code.getDiscountCodeById(eventId);
+    const result = await Code.getDiscountCodeById(discountCodeId);
     return result;
   } catch (error) {
-    throw new Error("Error en getDiscountCodeById");
+    rethrowUnlessUserError(error, "Error en getDiscountCodeById");
   }
+}
+
+/**
+ * A validator token grants access to the event's validation app (buyer data +
+ * validating tickets), so managing tokens/sessions requires a user of the
+ * event's producer with the validators permission.
+ */
+async function requireEventValidatorsManager(
+  eventId: string,
+  { write = false }: { write?: boolean } = {},
+) {
+  const session = await getSession();
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  if (!can(session.user, "events:validators")) throw new UserError("No autorizado.");
+  // Reads (token list) stay available in read-only mode.
+  if (write) assertProducerOperational(session.user);
+  const event = await prisma.event.findUnique({
+    where: { id: eventId },
+    select: { producerId: true },
+  });
+  if (!event) throw new UserError("Evento no encontrado");
+  assertEventBelongsToProducer(event.producerId, session.user);
+  return session;
+}
+
+/** Resolves the token's event from the DB (never trusts a client eventId). */
+async function requireValidatorTokenManager(tokenId: string) {
+  const token = await prisma.validatorToken.findUnique({
+    where: { id: tokenId },
+    select: { eventId: true },
+  });
+  if (!token) throw new UserError("Token no encontrado");
+  // Only used by mutations (update/delete token).
+  await requireEventValidatorsManager(token.eventId, { write: true });
+  return token.eventId;
 }
 
 export async function createValidatorToken(data: {
@@ -1418,34 +1552,37 @@ export async function createValidatorToken(data: {
   endDate?: Date | null;
   eventId: string;
 }) {
+  await requireEventValidatorsManager(data.eventId, { write: true });
+  await assertValidatorLimit(data.eventId);
+  if (!/^[A-Z0-9@!]{8}$/.test(data.token)) {
+    throw new UserError("Token de validador inválido.");
+  }
   try {
     await ValidatorToken.createValidatorToken(data);
     revalidatePath(`/dashboard/evento/${data.eventId}`);
   } catch (error) {
-    throw new Error("Error validators token");
+    rethrowUnlessUserError(error, "Error validators token");
   }
 }
 
-export async function getValidatorSessionsByEvent(eventId: string) {
-  try {
-    return await ValidatorToken.getSessionsByEvent(eventId);
-  } catch (error) {
-    throw new Error("Error obteniendo sesiones de validadores");
-  }
-}
-
-export async function revokeValidatorSession(sessionId: string) {
+/**
+ * Logout of the validator app: the door staff ends ITS OWN session. Public on
+ * purpose (validators have no user account); knowing the session id is what
+ * proves being that session. Producers close sessions by deactivating the
+ * token (updateValidatorToken → expireSessionsOfToken).
+ */
+export async function endValidatorSession(sessionId: string) {
   try {
     await ValidatorToken.expireSession(sessionId);
   } catch (error) {
-    throw new Error("Error revocando sesión");
+    rethrowUnlessUserError(error, "Error revocando sesión");
   }
 }
 
 export async function getValidatorStats(eventId: string, sessionId: string) {
   const session = await ValidatorToken.getActiveSession(sessionId);
   if (!session || session.eventId !== eventId) {
-    throw new Error("Sesión inválida o sin acceso a este evento");
+    throw new UserError("Sesión inválida o sin acceso a este evento");
   }
   const [stats, validatedBySession] = await Promise.all([
     TicketOrders.getValidatorStatsByEvent(eventId),
@@ -1459,90 +1596,95 @@ export async function getEventTitle(eventId: string) {
 }
 
 export async function getTokensByEvent(eventId: string) {
+  await requireEventValidatorsManager(eventId);
   try {
     const result = await ValidatorToken.getTokensByEvent(eventId);
     return result;
   } catch (error) {
-    throw new Error("Error getTokensByEvent");
+    rethrowUnlessUserError(error, "Error getTokensByEvent");
   }
 }
 
 export async function deleteTokenById(tokenId: string) {
+  await requireValidatorTokenManager(tokenId);
   try {
     const result = await ValidatorToken.deleteTokenById(tokenId);
     revalidatePath(`/dashboard`);
     return result;
   } catch (error) {
-    throw new Error("Error eliminando token de validación");
+    rethrowUnlessUserError(error, "Error eliminando token de validación");
   }
 }
 
 export async function updateValidatorToken(
   tokenId: string,
   data: { notes?: string | null; isActive?: boolean },
-  eventId: string
 ) {
+  const eventId = await requireValidatorTokenManager(tokenId);
   try {
     const result = await ValidatorToken.updateValidatorToken(tokenId, data);
+    // Deactivating a token also closes the sessions opened with it.
+    if (data.isActive === false) await ValidatorToken.expireSessionsOfToken(tokenId);
     revalidatePath(`/dashboard/evento/${eventId}/validadores`);
     return result;
   } catch (error) {
-    throw new Error("Error actualizando token de validación");
+    rethrowUnlessUserError(error, "Error actualizando token de validación");
   }
 }
 
 export async function createUserInvitation(data: InvitationType) {
+  const { session, producerId } = await requireProducerAdmin();
+  if (!data.role || !canAssignRole(session.user.role, session.user.isSuperAdmin, data.role)) {
+    throw new UserError("No podés invitar usuarios con ese rol.");
+  }
   try {
-    const result = await UserInvitation.createUserInvitation(data);
+    // Producer and inviter always come from the session.
+    const result = await UserInvitation.createUserInvitation({
+      ...data,
+      producerId,
+      inviterId: session.user.id,
+    });
     revalidatePath("/dashboard/configuracion/usuarios");
     return result;
   } catch (error) {
-    throw new Error(
-      error instanceof Error ? error.message : "Error creando la invitación",
-    );
+    rethrowUnlessUserError(error, "Error creando la invitación");
   }
 }
-export async function updateUserInvitationById(
-  data: InvitationType,
-  invitationId: string,
-) {
-  try {
-    const result = await UserInvitation.updateInvitationsById(
-      data,
-      invitationId,
-    );
-    revalidatePath("/dashboard/configuracion/usuarios");
-    return result;
-  } catch (error) {
-    throw new Error("Error creando la invitación");
-  }
-}
-
 export async function removeInvitationById(invitadionId: string) {
+  const { producerId } = await requireProducerAdmin();
+  const invitation = await prisma.invitation.findUnique({
+    where: { id: invitadionId },
+    select: { producerId: true },
+  });
+  if (!invitation || invitation.producerId !== producerId) {
+    throw new UserError("Invitación no encontrada.");
+  }
   try {
     const result = await UserInvitation.removeInvitationById(invitadionId);
     revalidatePath("/dashboard/configuracion/usuarios");
     return result;
   } catch (error) {
-    throw new Error("Error eliminando la invitación");
+    rethrowUnlessUserError(error, "Error eliminando la invitación");
   }
 }
 
-export async function getInvitationsByUser(userId: string) {
+async function getInvitationsByUser(userId: string) {
   try {
     const result = await UserInvitation.getInvitationsByUser(userId);
     return result;
   } catch (error) {
-    throw new Error("Error trayendo invitations");
+    rethrowUnlessUserError(error, "Error trayendo invitations");
   }
 }
 
 export async function getPendingInvitationsByUser(userId: string) {
+  const session = await requireUser();
+  if (session.user.id !== userId) throw new UserError("No autorizado.");
   try {
     const result = await UserInvitation.getPendingInvitationsByUser(userId);
     return result;
   } catch (error) {
-    throw new Error("Error trayendo invitations");
+    rethrowUnlessUserError(error, "Error trayendo invitations");
   }
 }
 
@@ -1551,7 +1693,7 @@ export async function getInvitationsById(invitationId: string) {
     const result = await UserInvitation.getInvitationsById(invitationId);
     return result;
   } catch (error) {
-    throw new Error("Error getInvitationsById");
+    rethrowUnlessUserError(error, "Error getInvitationsById");
   }
 }
 
@@ -1566,7 +1708,7 @@ export async function registerUser(data: { email: string; password: string }) {
       data.email,
     );
     if (!userInvitation) {
-      throw new Error("No se ha encontrado una invitación");
+      throw new UserError("No se ha encontrado una invitación");
     }
 
     const hashedPassword = await bcrypt.hash(data.password, 10);
@@ -1585,7 +1727,7 @@ export async function registerUser(data: { email: string; password: string }) {
 
     await UserInvitation.acceptInvitation(userInvitation.id);
   } catch (error) {
-    throw new Error("Error creando el usuario");
+    rethrowUnlessUserError(error, "Error creando el usuario");
   }
 }
 
@@ -1603,7 +1745,7 @@ export async function resetPassword(email: string) {
     });
     return { ok: true };
   } catch (error) {
-    throw new Error("Error reiniciando contraseña");
+    rethrowUnlessUserError(error, "Error reiniciando contraseña");
   }
 }
 
@@ -1625,64 +1767,7 @@ export async function confirmNewPassword(password: string, token: string) {
 
     return { ok: true };
   } catch (error) {
-    throw new Error("Error confirmando nueva contraseña");
-  }
-}
-
-export async function getTicketAmountByTicketTypeId(ticketTypeId: string) {
-  try {
-    const result = await TicketOrders.getTicketsByTicketTypeId(ticketTypeId);
-    return result.length;
-  } catch (error) {
-    throw new Error(JSON.stringify(error));
-  }
-}
-
-export async function getSoldTicketsByType(eventId: string) {
-  try {
-    const orders = await prisma.order.groupBy({
-      by: ["ticketTypeId"],
-      where: { eventId, status: "PAID" },
-      _sum: { quantity: true },
-    });
-
-    const ticketCounts: Record<string, { count: number }> = {};
-    for (const order of orders) {
-      if (order.ticketTypeId) {
-        ticketCounts[order.ticketTypeId] = {
-          count: order._sum.quantity ?? 0,
-        };
-      }
-    }
-
-    return ticketCounts;
-  } catch (error) {
-    throw new Error("Error trayendo la cantidad de entradas vendidas");
-  }
-}
-
-export async function uploadEventImage(formData: FormData) {
-  const file = formData.get("file") as File | null;
-  if (!file) return { ok: false, status: 400 };
-  try {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const { v4: uuidv4 } = await import("uuid");
-    const res = await cloudinaryUpload(buffer, "events", uuidv4());
-    return {
-      url: res.secure_url,
-      publicId: res.public_id,
-      format: res.format,
-    };
-  } catch {
-    return { ok: false, status: 400 };
-  }
-}
-
-export async function deleteEventImage(publicId: string) {
-  try {
-    return await cloudinaryDelete(publicId);
-  } catch {
-    throw new Error("Error eliminando la imagen");
+    rethrowUnlessUserError(error, "Error confirmando nueva contraseña");
   }
 }
 
@@ -1713,37 +1798,68 @@ export type BulkInvitationResult = {
   errors: Array<{ row: number; email: string; message: string }>;
 };
 
+/**
+ * ProducerConfiguration limits: 0 or null = no limit (only enforced when the
+ * superadmin sets a number > 0).
+ */
+async function getProducerLimits(eventId: string) {
+  const event = await Eventos.getEventHeader(eventId);
+  if (!event) throw new UserError("Evento no encontrado");
+  const config = await prisma.producerConfiguration.findUnique({
+    where: { producerId: event.producerId },
+    select: { maxInvitesPerEvent: true, maxValidatorsPerEvent: true },
+  });
+  return {
+    maxInvites: config?.maxInvitesPerEvent ?? 0,
+    maxValidators: config?.maxValidatorsPerEvent ?? 0,
+  };
+}
+
+async function assertInvitationLimit(eventId: string, requested: number) {
+  const { maxInvites } = await getProducerLimits(eventId);
+  if (maxInvites <= 0) return;
+  const used = await prisma.order.aggregate({
+    _sum: { quantity: true },
+    where: { eventId, isInvitation: true, status: "PAID" },
+  });
+  const usedQuantity = used._sum.quantity ?? 0;
+  if (usedQuantity + requested > maxInvites) {
+    throw new UserError(
+      `Llegaste al máximo de invitaciones de este evento (${maxInvites}). Quedan ${Math.max(0, maxInvites - usedQuantity)}.`,
+    );
+  }
+}
+
+async function assertValidatorLimit(eventId: string) {
+  const { maxValidators } = await getProducerLimits(eventId);
+  if (maxValidators <= 0) return;
+  const active = await prisma.validatorToken.count({ where: { eventId, isActive: true } });
+  if (active >= maxValidators) {
+    throw new UserError(
+      `Llegaste al máximo de validadores activos de este evento (${maxValidators}). Desactivá uno para crear otro.`,
+    );
+  }
+}
+
 export async function inviteUserToEvent(
   data: InvitationMethodInput,
 ): Promise<{ customizationToken?: string }> {
   try {
-    const session = await getSession();
-    if (!session?.user?.id) {
-      throw new Error("No autenticado");
-    }
+    if (!data.eventId) throw new UserError("Falta el evento de la invitación.");
+    const eventId = data.eventId;
+    await requireEventAccess(eventId, "events:edit");
+    await assertInvitationLimit(eventId, data.quantity);
 
     const hasFullIdentity = Boolean(data.name && data.lastName);
     const isCustomizable = !hasFullIdentity;
     const customizationToken = isCustomizable ? randomUUID() : undefined;
 
-    // Capacity check: ensure the ticket type has enough remaining slots.
-    // Invitations are no longer deducted from ticketType.quantity; instead they
-    // are counted directly as consumed capacity (like regular sales).
-    const [ticketTypeCapacity, usedCapacity] = await Promise.all([
-      prisma.ticketType.findUniqueOrThrow({
-        where: { id: data.ticketTypeId },
-        select: { quantity: true },
-      }),
-      prisma.order.aggregate({
-        _sum: { quantity: true },
-        where: { ticketTypeId: data.ticketTypeId, status: "PAID" },
-      }),
-    ]);
-    const consumed = usedCapacity._sum.quantity ?? 0;
-    if (ticketTypeCapacity.quantity < consumed + data.quantity) {
-      throw new Error(
-        `Sin capacidad: solo quedan ${ticketTypeCapacity.quantity - consumed} lugares disponibles.`,
-      );
+    const invitedTicketType = await prisma.ticketType.findUnique({
+      where: { id: data.ticketTypeId },
+      select: { eventId: true },
+    });
+    if (!invitedTicketType || invitedTicketType.eventId !== eventId) {
+      throw new UserError("El tipo de entrada no es de este evento.");
     }
 
     const orderPayload = {
@@ -1757,13 +1873,22 @@ export async function inviteUserToEvent(
       dni: isCustomizable ? null : (data.dni ?? null),
       ticketTypeId: data.ticketTypeId,
       isInvitation: true,
-      status: data.status,
-      eventId: data.eventId,
-      totalPrice: data.totalPrice,
+      // Invitations are always issued as PAID with price 0 (never trust the client).
+      status: "PAID" as const,
+      eventId,
+      totalPrice: 0,
       customizationToken: customizationToken ?? null,
     };
 
-    const result = await Orders.createInvitationOrder(orderPayload);
+    // Invitations consume the ticket type's units like sales: reserve them in
+    // the same transaction that creates the (PAID, price 0) order.
+    const result = await prisma.$transaction(async (tx) => {
+      await reserveTicketUnits(tx, data.ticketTypeId, data.quantity);
+      return tx.order.create({
+        data: orderPayload,
+        include: { ticketType: true },
+      });
+    }, RESERVATION_TX_OPTIONS);
     if (result) {
       const dates = JSON.parse(result.ticketType.dates!);
       const is2x1 = result.ticketType.buyGet === 2;
@@ -1788,6 +1913,7 @@ export async function inviteUserToEvent(
         }
       });
       const createdTickets = await TicketOrders.createTicketOrder(ticketsData);
+      await markSoldOutIfFull(result.ticketTypeId);
 
       revalidatePath(`/dashboard/evento/${result.eventId}`);
       revalidatePath(`/dashboard/evento/ticket-types/${result.eventId}`);
@@ -1838,8 +1964,7 @@ export async function inviteUserToEvent(
     }
     return {};
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Error creando la invitacion: ${message}`);
+    rethrowUnlessUserError(error, "Error creando la invitación");
   }
 }
 
@@ -1847,10 +1972,12 @@ export async function bulkInviteUsersToEvent(
   eventId: string,
   rows: BulkInvitationRow[],
 ): Promise<BulkInvitationResult> {
-  const session = await getSession();
-  if (!session?.user?.id) {
-    throw new Error("No autenticado");
-  }
+  await requireEventAccess(eventId, "events:edit");
+  // Check the whole file against the limit up front (each row checks again).
+  await assertInvitationLimit(
+    eventId,
+    rows.reduce((total, row) => total + row.quantity, 0),
+  );
 
   const result: BulkInvitationResult = { success: 0, errors: [] };
 
@@ -1874,7 +2001,9 @@ export async function bulkInviteUsersToEvent(
       result.errors.push({
         row: i + 1,
         email: row.email,
-        message: error instanceof Error ? error.message : String(error),
+        // Only user-facing messages (limits, wrong ticket type…); internal
+        // errors are logged by rethrowUnlessUserError and shown generically.
+        message: getActionErrorMessage(error, "No se pudo crear la invitación."),
       });
     }
   }
@@ -1895,8 +2024,8 @@ export async function submitCustomizationForm(
 ) {
   const order = await Orders.getOrderByCustomizationToken(token);
 
-  if (!order) throw new Error("Invitación no encontrada");
-  if (order.customizedAt) throw new Error("Esta invitación ya fue completada");
+  if (!order) throw new UserError("Invitación no encontrada");
+  if (order.customizedAt) throw new UserError("Esta invitación ya fue completada");
 
   await TicketOrders.updateInvitationTicketOrders(tickets);
 
@@ -1932,26 +2061,29 @@ export async function getInvitationByToken(token: string) {
 export async function updateInvitationTicketOrders(
   tickets: Partial<TicketOrder>[],
 ) {
+  const ids = tickets.map((t) => t.id).filter((id): id is string => Boolean(id));
+  if (ids.length !== tickets.length) throw new UserError("Entradas inválidas.");
+  await requireTicketOrdersAccess(ids, "events:edit");
   try {
     const result = await TicketOrders.updateInvitationTicketOrders(tickets);
     return result;
   } catch (error) {
-    throw new Error("Error actualizando las invitaciones");
+    rethrowUnlessUserError(error, "Error actualizando las invitaciones");
   } finally {
     redirect("/dashboard/eventos");
   }
 }
 
-export async function getTicketOrderById(ticketId: string) {
+async function getTicketOrderById(ticketId: string) {
   try {
     const result = await TicketOrders.getTicketOrderById(ticketId);
     return serialize(result);
   } catch (error) {
-    throw new Error("Error trayendo la orden de tickets");
+    rethrowUnlessUserError(error, "Error trayendo la orden de tickets");
   }
 }
 
-export const downloadPdfFile = async (ticketId: any) => {
+export const downloadPdfFile = async (ticketId: string) => {
   const response = await getTicketOrderById(ticketId);
   if (!response) return;
   const qrCodeBase64 = await setQrCode(response.id);
@@ -2006,6 +2138,10 @@ export async function updateProducerDetailsAction(
     logoPublicId?: string | null;
   },
 ) {
+  const session = await requirePermission("settings:producer");
+  if (!session.user.isSuperAdmin && session.user.producerId !== producerId) {
+    throw new UserError("No autorizado.");
+  }
   await updateProducer(producerId, data);
   revalidatePath("/dashboard/configuracion/productora");
 }
@@ -2018,13 +2154,16 @@ export async function updateProducerConfigurationAction(
     maxInvitesPerEvent?: number;
   },
 ) {
+  // Limits and service charge are set by the platform, not by the producer.
+  const session = await requireUser();
+  if (!session.user.isSuperAdmin) throw new UserError("No autorizado.");
   await updateProducerConfiguration(producerId, data);
   revalidatePath("/dashboard/configuracion/productora");
 }
 
 // ─── TICKET STOCK ACTIONS ─────────────────────────────────────────────────────
 
-export async function purchaseTicketPackageAction(
+export async function purchaseStockPackageAction(
   producerId: string,
   quantity: number,
   notes?: string,
@@ -2032,20 +2171,20 @@ export async function purchaseTicketPackageAction(
   // La productora sale de la sesión: el producerId del cliente solo se acepta
   // si coincide (evita crear paquetes a nombre de otra productora).
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
-  if (!can(session.user, "ticket-stock:view")) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  if (!can(session.user, "ticket-stock:view")) throw new UserError("No autorizado.");
   if (!session.user.producerId || session.user.producerId !== producerId) {
-    throw new Error("No autorizado.");
+    throw new UserError("No autorizado.");
   }
 
   // Validar que las variables de MP estén configuradas antes de crear cualquier registro
   if (!process.env.MP_EYTICKETS_ACCESS_TOKEN) {
-    throw new Error(
+    throw new UserError(
       "El sistema de pagos no está configurado. Contactá al administrador.",
     );
   }
   if (!process.env.MP_SITE_URL || !process.env.MP_SITE_URL.startsWith("http")) {
-    throw new Error(
+    throw new UserError(
       "La URL del sitio no está configurada correctamente. Contactá al administrador.",
     );
   }
@@ -2054,7 +2193,7 @@ export async function purchaseTicketPackageAction(
   const unitPrice = getUnitPriceForQuantity(quantity);
 
   // Crear el paquete en estado PENDING antes de iniciar el pago
-  const pkg = await TicketStock.createPendingTicketPackage({
+  const pkg = await TicketStock.createPendingStockPackage({
     producerId,
     quantity,
     unitPrice,
@@ -2069,10 +2208,11 @@ export async function purchaseTicketPackageAction(
       totalPrice,
     );
     return checkoutUrl;
-  } catch {
+  } catch (error) {
+    console.error(error);
     // Si falla la creación de la preferencia, eliminar el paquete pendiente
-    await prisma.ticketPackage.delete({ where: { id: pkg.id } });
-    throw new Error("No se pudo iniciar el proceso de pago. Intentá de nuevo.");
+    await prisma.stockPackage.delete({ where: { id: pkg.id } });
+    throw new UserError("No se pudo iniciar el proceso de pago. Intentá de nuevo.");
   }
 }
 
@@ -2082,28 +2222,25 @@ export async function assignMemberAllocationAction(
   quantity: number,
 ) {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  assertProducerOperational(session.user);
   if (session.user.producerId !== producerId) {
-    throw new Error("No autorizado.");
+    throw new UserError("No autorizado.");
   }
 
   const member = await prisma.producerMember.findFirst({
     where: { userId, producerId },
   });
   if (!member) {
-    throw new Error("El usuario no pertenece a esta productora.");
+    throw new UserError("El usuario no pertenece a esta productora.");
   }
 
-  await TicketStock.upsertMemberTicketAllocation({
+  await TicketStock.upsertMemberStockAllocation({
     producerId,
     userId,
     quantity,
   });
   revalidatePath("/dashboard/ticket-stock");
-}
-
-export async function getSoldTicketCountsByTypeAction(eventId: string) {
-  return TicketOrders.getSoldTicketCountsByType(eventId);
 }
 
 export async function getSoldTicketsPaginatedAction(
@@ -2116,6 +2253,7 @@ export async function getSoldTicketsPaginatedAction(
   excludeCanceled?: boolean,
   onlyCanceled?: boolean,
 ) {
+  await requireEventAccess(eventId, "events:view");
   return serialize(
     await TicketOrders.getSoldTicketsPaginated(eventId, {
       page,
@@ -2130,6 +2268,7 @@ export async function getSoldTicketsPaginatedAction(
 }
 
 export async function getAllTicketsForExportAction(eventId: string) {
+  await requireEventAccess(eventId, "events:view");
   return serialize(await TicketOrders.getAllTicketsForExport(eventId));
 }
 
@@ -2145,7 +2284,7 @@ export async function getSoldTicketsPaginatedValidatorAction(
 ) {
   const session = await ValidatorToken.getActiveSession(sessionId);
   if (!session || session.eventId !== eventId) {
-    throw new Error("Sesión inválida o sin acceso a este evento");
+    throw new UserError("Sesión inválida o sin acceso a este evento");
   }
   return serialize(
     await TicketOrders.getSoldTicketsPaginated(eventId, {
@@ -2165,28 +2304,30 @@ export async function getAllTicketsForExportValidatorAction(
 ) {
   const session = await ValidatorToken.getActiveSession(sessionId);
   if (!session || session.eventId !== eventId) {
-    throw new Error("Sesión inválida o sin acceso a este evento");
+    throw new UserError("Sesión inválida o sin acceso a este evento");
   }
   return serialize(await TicketOrders.getAllTicketsForExport(eventId));
 }
 
 export async function removeMemberAllocationAction(userId: string) {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error("No autorizado.");
+  if (!session?.user?.id) throw new UserError("No autorizado.");
+  assertProducerOperational(session.user);
 
-  const existing = await TicketStock.getMemberTicketAllocation(userId);
+  const existing = await TicketStock.getMemberStockAllocation(userId);
   if (!existing || existing.producerId !== session.user.producerId) {
-    throw new Error("No autorizado.");
+    throw new UserError("No autorizado.");
   }
 
-  await TicketStock.removeMemberTicketAllocation(userId);
+  await TicketStock.removeMemberStockAllocation(userId);
   revalidatePath("/dashboard/ticket-stock");
 }
 
-export async function getProducerStockSummaryAction() {
+/** Fetcher of the sidebar "Disponibles" widget (hooks/use-producer-stock-summary.ts). */
+export async function getProducerStockAvailableAction(): Promise<number | null> {
   const session = await getSession();
   if (!session?.user?.producerId) return null;
-  return TicketStock.getProducerStockSummary(session.user.producerId);
+  return TicketStock.getProducerAvailableStock(session.user.producerId);
 }
 
 export async function getActiveFeaturedEvents() {
@@ -2199,7 +2340,7 @@ export async function getActiveFeaturedEvents() {
 
 export async function getVenuesForProducer() {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
   return serialize(
     await Venues.getVenuesByProducerId(session.user.producerId)
   );
@@ -2207,10 +2348,10 @@ export async function getVenuesForProducer() {
 
 export async function getVenueByIdAction(venueId: string) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
   const venue = await Venues.getVenueById(venueId);
   if (!venue || venue.producerId !== session.user.producerId) {
-    throw new Error("Venue no encontrado o sin acceso.");
+    throw new UserError("Venue no encontrado o sin acceso.");
   }
   return serialize(venue);
 }
@@ -2222,7 +2363,8 @@ export async function createVenueAction(data: {
   heightCells?: number;
 }) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
+  assertProducerOperational(session.user);
   const venue = await Venues.createVenue({
     ...data,
     producerId: session.user.producerId,
@@ -2241,10 +2383,11 @@ export async function updateVenueAction(
   }>
 ) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
+  assertProducerOperational(session.user);
   const venue = await Venues.getVenueById(venueId);
   if (!venue || venue.producerId !== session.user.producerId) {
-    throw new Error("Venue no encontrado o sin acceso.");
+    throw new UserError("Venue no encontrado o sin acceso.");
   }
   const updated = await Venues.updateVenue(venueId, data);
   revalidatePath("/dashboard/venues");
@@ -2258,10 +2401,11 @@ export async function saveVenueMapAction(
   elements: VenueElement[]
 ) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
+  assertProducerOperational(session.user);
   const venue = await Venues.getVenueById(venueId);
   if (!venue || venue.producerId !== session.user.producerId) {
-    throw new Error("Venue no encontrado o sin acceso.");
+    throw new UserError("Venue no encontrado o sin acceso.");
   }
   await Venues.saveVenueMap(venueId, sectors, elements);
   revalidatePath(`/dashboard/venues/${venueId}/edit`);
@@ -2269,10 +2413,11 @@ export async function saveVenueMapAction(
 
 export async function deleteVenueAction(venueId: string) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
+  assertProducerOperational(session.user);
   const venue = await Venues.getVenueById(venueId);
   if (!venue || venue.producerId !== session.user.producerId) {
-    throw new Error("Venue no encontrado o sin acceso.");
+    throw new UserError("Venue no encontrado o sin acceso.");
   }
   await Venues.deleteVenue(venueId);
   revalidatePath("/dashboard/venues");
@@ -2282,20 +2427,16 @@ export async function deleteVenueAction(venueId: string) {
 // EVENT-VENUE ACTIONS
 // ─────────────────────────────────────────────
 
-export async function getEventVenueAction(eventId: string) {
-  const result = await Venues.getEventVenue(eventId);
-  return result ? serialize(result) : null;
-}
-
 export async function assignVenueToEventAction(
   eventId: string,
   venueId: string
 ) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
+  assertProducerOperational(session.user);
   const venue = await Venues.getVenueById(venueId);
   if (!venue || venue.producerId !== session.user.producerId) {
-    throw new Error("Venue no encontrado o sin acceso.");
+    throw new UserError("Venue no encontrado o sin acceso.");
   }
   const eventVenue = await Venues.assignVenueToEvent(eventId, venueId);
   // Mark event as using a seating map — changes the purchase flow
@@ -2313,6 +2454,7 @@ export async function updateEventSectorMappingsAction(
   eventId: string,
   mappings: Array<{ venueSectorId: string; ticketTypeId: string }>
 ) {
+  await requireEventVenueAccess(eventVenueId, eventId, "events:edit");
   await Venues.updateEventSectorMappings(eventVenueId, mappings);
   revalidatePath(`/dashboard/evento/${eventId}/mapa`);
 }
@@ -2321,6 +2463,7 @@ export async function removeVenueFromEventAction(
   eventVenueId: string,
   eventId: string
 ) {
+  await requireEventVenueAccess(eventVenueId, eventId, "events:edit");
   await Venues.removeVenueFromEvent(eventVenueId);
   // Revert the flag — event returns to traditional purchase flow
   await prisma.event.update({
@@ -2340,7 +2483,8 @@ export async function generateSeatsAction(
   eventId: string
 ) {
   const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  if (!session?.user?.producerId) throw new UserError("Sin productora asignada.");
+  assertProducerOperational(session.user);
 
   await Seats.releaseExpiredHolds();
   const result = await Seats.generateSeatsForEventVenue(
@@ -2360,19 +2504,10 @@ export async function regenerateSeatsAction(
   eventVenueId: string,
   eventId: string
 ) {
-  const session = await getSession();
-  if (!session?.user?.producerId) throw new Error("Sin productora asignada.");
+  // Ownership BEFORE deleting (it used to delete any eventVenueId).
+  await requireEventVenueAccess(eventVenueId, eventId, "events:edit");
   await Seats.deleteSeatsByEventVenue(eventVenueId);
   return generateSeatsAction(eventVenueId, eventId);
-}
-
-export async function getSeatsForPublicMap(eventId: string) {
-  const eventVenue = await Venues.getEventVenue(eventId);
-  if (!eventVenue) return null;
-  await Seats.releaseExpiredHolds();
-  return serialize(
-    await Seats.getSeatsByEventVenueGrouped(eventVenue.id)
-  );
 }
 
 export async function holdSeatAction(seatId: string) {
@@ -2397,12 +2532,3 @@ export async function releaseSeatAction(seatId: string) {
   await Seats.releaseSeat(seatId);
 }
 
-export async function blockSeatAction(seatId: string) {
-  const seat = await Seats.blockSeat(seatId);
-  return serialize(seat);
-}
-
-export async function unblockSeatAction(seatId: string) {
-  const seat = await Seats.unblockSeat(seatId);
-  return serialize(seat);
-}
