@@ -60,6 +60,11 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - **Cobro con Access Token de MercadoPago pegado a mano.** MercadoPago se cobra únicamente con la cuenta vinculada por OAuth. Se borran los métodos de MercadoPago existentes que no estaban vinculados (en producción, todos) y las productoras afectadas ven un aviso para volver a vincular su cuenta. Transferencia y efectivo no cambian.
 
 ### Seguridad
+- La página pública de la orden mandaba al navegador todos los códigos de descuento del evento, con su porcentaje: cualquiera que iniciara una compra podía leerlos. Ahora solo llega el porcentaje del código aplicado a esa orden. También se quitó la acción pública que devolvía la orden completa por id.
+- Un código de descuento vale para 1 entrada por compra también en el servidor (antes solo lo limitaba la pantalla, y armando el pedido a mano se conseguía el descuento sobre 10 entradas).
+- Creaciones y ajustes de stock simultáneos ya no permiten asignar más tickets que los comprados a la plataforma (probado: con 3 disponibles, 8 altas a la vez entraban todas).
+- Confirmar, cancelar y ver transferencias pendientes requiere ser Owner, Admin o Manager: confirmar emite las entradas, y antes alcanzaba con ser de la productora (también un Vendedor).
+- La venta rápida registra el medio de pago en efectivo del evento en vez del que mande el navegador.
 - Las acciones del panel validan sesión, permiso y que el recurso sea de la productora: eventos (editar, cancelar, borrar, crear), códigos de descuento, usuarios (cambio de rol y baja, con reglas por rol), invitaciones del equipo, datos y configuración de la productora, listados de ventas y exportación, tipos de entrada y mapa del evento. Se eliminaron 14 acciones públicas sin uso y otras 15 dejaron de ser públicas.
 - Las páginas de un evento (`/dashboard/evento/[id]/*`) responden 404 si el evento es de otra productora.
 - Usuarios con rol Vendedor o Manager ya no pueden abrir Configuración → Usuarios ni Métodos de pago.

@@ -5,7 +5,7 @@ import { prisma } from "../prisma";
 import { isAfter } from "date-fns";
 import {
   getProducerStockSummary,
-  getMemberStockAllocation,
+  withProducerStockLock,
 } from "./ticket-stock";
 import { getCommittedUnits, lockTicketType } from "./ticket-availability";
 
@@ -133,60 +133,52 @@ export async function updateTicketTypeWithLimit(
   ticketId: string,
   ticketData: Partial<TicketType>,
 ) {
-  if (ticketData.quantity !== undefined) {
-    // Fetchear eventId y producerId desde DB
-    const current = await prisma.ticketType.findUniqueOrThrow({
+  const { createdBy, id, createdAt, updatedAt, ...updateData } = ticketData;
+  const quantity = ticketData.quantity;
+  if (quantity === undefined) {
+    return prisma.ticketType.update({
       where: { id: ticketId },
-      select: { event: { select: { producerId: true } } },
+      data: updateData as Prisma.TicketTypeUncheckedUpdateInput,
     });
-    const producerId = current.event.producerId;
-
-    const [othersUsage, soldResult, memberAllocations, packages] =
-      await Promise.all([
-        prisma.ticketType.aggregate({
-          _sum: { quantity: true },
-          where: {
-            NOT: [{ status: "DELETED" }, { id: ticketId }],
-            event: { producerId },
-          },
-        }),
-        prisma.order.aggregate({
-          _sum: { quantity: true },
-          where: { ticketTypeId: ticketId, status: "PAID", isInvitation: false },
-        }),
-        prisma.memberStockAllocation.aggregate({
-          _sum: { quantity: true },
-          where: { producerId },
-        }),
-        prisma.stockPackage.aggregate({
-          _sum: { quantity: true },
-          where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
-        }),
-      ]);
-
-    const totalPool = packages._sum.quantity ?? 0;
-    const allocatedToMembers = memberAllocations._sum.quantity ?? 0;
-    const usedByOthers = othersUsage._sum.quantity ?? 0;
-    const remaining = totalPool - allocatedToMembers - usedByOthers;
-    const soldCount = soldResult._sum.quantity ?? 0;
-
-    if (ticketData.quantity > remaining) {
-      throw new UserError(
-        `No podés asignar ${ticketData.quantity} tickets. El pool de la productora permite ${remaining} adicionales.`,
-      );
-    }
-
-    if (ticketData.quantity < soldCount) {
-      throw new UserError(
-        `No podés reducir la cantidad a ${ticketData.quantity}. Ya se vendieron ${soldCount} tickets de este tipo.`,
-      );
-    }
   }
 
-  const { createdBy, id, createdAt, updatedAt, ...updateData } = ticketData;
-  return await prisma.ticketType.update({
+  const owner = await prisma.ticketType.findUniqueOrThrow({
     where: { id: ticketId },
-    data: updateData as Prisma.TicketTypeUncheckedUpdateInput,
+    select: { event: { select: { producerId: true } } },
+  });
+  const producerId = owner.event.producerId;
+
+  // Producer pool lock, then this type's row lock (same order as
+  // adjustTicketTypeStock): concurrent edits/sales cannot both pass.
+  return withProducerStockLock(producerId, async (tx) => {
+    await lockTicketType(tx, ticketId);
+    const [current, summary, committed] = await Promise.all([
+      tx.ticketType.findUniqueOrThrow({
+        where: { id: ticketId },
+        select: { quantity: true, status: true },
+      }),
+      getProducerStockSummary(producerId, tx),
+      getCommittedUnits(tx, ticketId),
+    ]);
+
+    // This type's current quantity is already counted as used in the pool.
+    const ownUsage = current.status === "DELETED" ? 0 : current.quantity;
+    const remaining = summary.available + ownUsage;
+    if (quantity > remaining) {
+      throw new UserError(
+        `No podés asignar ${quantity} tickets. El pool de la productora permite ${remaining} para este tipo.`,
+      );
+    }
+    if (quantity < committed) {
+      throw new UserError(
+        `No podés reducir la cantidad a ${quantity}. Hay ${committed} entradas de este tipo vendidas, invitadas o en proceso de compra.`,
+      );
+    }
+
+    return tx.ticketType.update({
+      where: { id: ticketId },
+      data: updateData as Prisma.TicketTypeUncheckedUpdateInput,
+    });
   });
 }
 
@@ -256,44 +248,50 @@ export async function createTicketTypeWithLimit(
   producerId: string,
   creatorUserId?: string,
 ) {
-  // 1. Validar contra el pool de la productora
-  const summary = await getProducerStockSummary(producerId);
+  // Producer pool lock: two concurrent creations cannot both read the same
+  // available pool.
+  return withProducerStockLock(producerId, async (tx) => {
+    // 1. Validar contra el pool de la productora
+    const summary = await getProducerStockSummary(producerId, tx);
 
-  if (ticket.quantity > summary.available) {
-    throw new UserError(
-      `Stock insuficiente en el pool. Disponible: ${summary.available}, solicitado: ${ticket.quantity}`,
-    );
-  }
+    if (ticket.quantity > summary.available) {
+      throw new UserError(
+        `Stock insuficiente en el pool. Disponible: ${summary.available}, solicitado: ${ticket.quantity}`,
+      );
+    }
 
-  // 2. Cupo del miembro (si tiene asignación personal)
-  if (creatorUserId) {
-    const memberAllocation = await getMemberStockAllocation(creatorUserId);
-    if (memberAllocation) {
-      // Sumar tickets en eventos creados por este usuario en la misma productora
-      const usedByMember = await prisma.ticketType.aggregate({
-        _sum: { quantity: true },
-        where: {
-          NOT: { status: "DELETED" },
-          event: {
-            producerId,
-            createdById: creatorUserId,
-          },
-        },
+    // 2. Cupo del miembro (si tiene asignación personal)
+    if (creatorUserId) {
+      const memberAllocation = await tx.memberStockAllocation.findUnique({
+        where: { userId: creatorUserId },
       });
-      const usedQuantity = usedByMember._sum.quantity ?? 0;
-      const remainingForMember = memberAllocation.quantity - usedQuantity;
+      if (memberAllocation) {
+        // Sumar tickets en eventos creados por este usuario en la misma productora
+        const usedByMember = await tx.ticketType.aggregate({
+          _sum: { quantity: true },
+          where: {
+            NOT: { status: "DELETED" },
+            event: {
+              producerId,
+              createdById: creatorUserId,
+            },
+          },
+        });
+        const usedQuantity = usedByMember._sum.quantity ?? 0;
+        const remainingForMember = memberAllocation.quantity - usedQuantity;
 
-      if (ticket.quantity > remainingForMember) {
-        throw new UserError(
-          `Superaste tu cupo personal de tickets. Disponibles: ${remainingForMember}, solicitado: ${ticket.quantity}`,
-        );
+        if (ticket.quantity > remainingForMember) {
+          throw new UserError(
+            `Superaste tu cupo personal de tickets. Disponibles: ${remainingForMember}, solicitado: ${ticket.quantity}`,
+          );
+        }
       }
     }
-  }
 
-  const { createdBy, ...createData } = ticket;
-  return prisma.ticketType.create({
-    data: createData as Prisma.TicketTypeUncheckedCreateInput,
+    const { createdBy, ...createData } = ticket;
+    return tx.ticketType.create({
+      data: createData as Prisma.TicketTypeUncheckedCreateInput,
+    });
   });
 }
 
@@ -306,9 +304,10 @@ export async function adjustTicketTypeStock(
   producerId: string,
   reason?: string,
 ): Promise<{ previousQuantity: number; newQuantity: number }> {
-  return prisma.$transaction(async (tx) => {
-    // Same row lock as the sales (reserveTicketUnits): a sale and a stock
-    // reduction of the same type cannot interleave.
+  // Producer pool lock first (the ceiling reads the pool), then the same row
+  // lock as the sales (reserveTicketUnits): a sale and a stock reduction of
+  // the same type cannot interleave.
+  return withProducerStockLock(producerId, async (tx) => {
     await lockTicketType(tx, ticketTypeId);
     const current = await tx.ticketType.findUniqueOrThrow({
       where: { id: ticketTypeId },

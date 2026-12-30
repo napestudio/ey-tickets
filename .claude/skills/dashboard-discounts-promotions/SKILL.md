@@ -21,7 +21,9 @@ description: Map of discount codes and promotions in the producer dashboard — 
 
 - `DiscountCode.discount` es un **porcentaje entero**. `status` usa `GlobalStatus`; borrar = `DELETED` (borrado lógico), y las queries filtran `status: { not: "DELETED" }`.
 - El código se busca por `code` + `eventId` (`lib/api/descuento-code.ts`). El código **no es único** a nivel global, solo tiene sentido dentro del evento. Puede estar atado a un `ticketTypeId`.
-- **La validación del descuento es solo server-side,** en `createSecureOrder` (`lib/actions.ts`), que calcula `Order.totalPrice`. Nunca aceptar un precio o descuento calculado en el cliente.
+- **La validación del descuento es solo server-side,** en `createSecureOrder` y `createCashOrder` (`lib/actions.ts`), con `priceOrder`/`activeDiscountPercent` (`lib/order-pricing.ts`). Nunca aceptar un precio o descuento calculado en el cliente.
+- **Un código vale para 1 entrada por compra** (`MAX_UNITS_WITH_DISCOUNT_CODE`), exigido en el servidor; las pantallas solo lo reflejan. Antes era solo de UI y un request armado a mano conseguía el descuento sobre 10 entradas.
+- **Nunca mandar los códigos de un evento a una página pública.** La página de la orden (`/orders/[id]`, sin login) los mandaba todos al navegador con su porcentaje; ahora `getOrderForCheckout` (`lib/api/orders.ts`) solo pasa el % del código aplicado. `getSingleEventBySlug` selecciona únicamente el `id` de los códigos (para saber si mostrar el campo).
 
 ## Gotchas
 

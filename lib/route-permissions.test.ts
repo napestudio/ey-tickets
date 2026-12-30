@@ -19,6 +19,16 @@ describe("DASHBOARD_ROUTE_RULES (first match wins)", () => {
     }
   });
 
+  it("keeps SELLER out of bank transfer confirmation (it issues tickets)", () => {
+    const path = "/dashboard/evento/ev1/transferencias";
+    expect(getRequiredPermission(path)).toBe("events:edit");
+    expect(canAccessRoute({ role: "SELLER" }, path)).toBe(false);
+    expect(canAccessRoute({ role: "SELLER" }, "/dashboard/evento/ev1/ventas")).toBe(true);
+    for (const role of ["OWNER", "ADMIN", "MANAGER"] as const) {
+      expect(canAccessRoute({ role }, path)).toBe(true);
+    }
+  });
+
   it("lets OWNER and ADMIN in", () => {
     for (const role of ["OWNER", "ADMIN"] as const) {
       expect(canAccessRoute({ role }, "/dashboard/configuracion/usuarios")).toBe(true);

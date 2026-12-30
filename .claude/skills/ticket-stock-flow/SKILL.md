@@ -55,30 +55,17 @@ Calculado en `lib/api/ticket-stock.ts`, siempre `producerId`-scoped (nunca globa
 - **`SOLDOUT`** lo pone `markSoldOutIfFull` cuando las unidades **pagas** llegan al cupo (las reservas no cambian el estado, pueden vencer). Cancelar una entrada lo reabre.
 - **UI**: las pantallas de venta cargan `getCommittedUnitsByEvent(eventId)` y muestran `quantity − count` con `lib/ticket-units.ts` (`remainingUnits`, `maxUnitsPerSale`). **No dividir por `buyGet`**: la cuenta ya está en unidades (la boletería y la venta rápida mostraban el doble de disponibles en un 2x1, y el diálogo de invitaciones restaba QRs).
 - **Mesas** (mapa de asientos): `generateSeatsForEventVenue` sincroniza `quantity` como suma de capacidades (fila = 1, mesa = `tableCapacity`), que es lo que lleva la orden de una mesa.
-- **Lock**: ventas solo toman el lock de fila del tipo; si se implementa el lock por productora de la sección siguiente, tomarlo **antes** que el de fila para no generar deadlocks.
+- **Lock**: las ventas solo toman el lock de fila del tipo. Las mutaciones del pool toman primero el de productora (sección siguiente) y después el de fila: nunca al revés.
 - **Prueba de concurrencia** (2026-12-30, Postgres local): 12 compras simultáneas con stock 5 → sin lock entraban 10–12, con lock exactamente 5.
 
-## Concurrencia del pool de la productora (pendiente — diseño acordado, no implementado)
+## Concurrencia del pool de la productora (implementado 2026-12-30)
 
-Todos los puntos de mutación de la tabla anterior (salvo `confirmStockPackagePurchase`, que solo incrementa el pool) hacen "leer `available`/piso → validar → escribir" **sin ninguna serialización contra otros escritores del mismo `producerId`**. Dos requests concurrentes (dos pestañas, dos usuarios de la misma productora) pueden leer el mismo remanente, pasar ambos la validación, y terminar comprometiendo más de lo que el pool permite. `adjustTicketTypeStock` ya usa `prisma.$transaction`, pero bajo Read Committed (el nivel de aislamiento default de Postgres) eso tampoco alcanza sin un lock explícito — dos transacciones concurrentes igual pueden leer el mismo remanente antes de que la otra escriba.
+`withProducerStockLock(producerId, fn)` (`lib/api/ticket-stock.ts`) abre una transacción y toma `pg_advisory_xact_lock(hashtext(producerId))`, que se libera sola al terminar. Una colisión de hash entre productoras solo agrega espera, nunca un resultado incorrecto.
 
-**Diseño acordado para cuando se implemente:** un advisory lock de Postgres por `producerId`, tomado al inicio de cada mutación:
-
-1. Nuevo helper en `lib/api/ticket-stock.ts`:
-   ```ts
-   export async function withProducerStockLock<T>(
-     producerId: string,
-     fn: (tx: Prisma.TransactionClient) => Promise<T>
-   ): Promise<T> {
-     return prisma.$transaction(async (tx) => {
-       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${producerId})::bigint)`;
-       return fn(tx);
-     });
-   }
-   ```
-   `pg_advisory_xact_lock` se libera solo al terminar la transacción (commit o rollback), sin unlock manual. Una colisión de hash entre dos `producerId` distintos solo genera contención extra ocasional, nunca un resultado incorrecto.
-2. `getProducerStockSummary` pasa a aceptar un cliente/transacción opcional (default al `prisma` global, retrocompatible con sus ~8 call sites actuales) para poder leerse dentro de la misma transacción que toma el lock.
-3. Envolver con `withProducerStockLock` (usando el `tx` recibido para todas las lecturas/escrituras internas, incluida la llamada a `getProducerStockSummary`): `createTicketTypeWithLimit`, `updateTicketTypeWithLimit`, `upsertMemberStockAllocation`, `cancelStockPackage`, `adjustProducerStock`; y hacer que `adjustTicketTypeStock` use este mismo helper en vez de su `prisma.$transaction` propio.
-4. De paso, `updateTicketTypeWithLimit` deja de duplicar el cálculo de pool inline y reusa `getProducerStockSummary` + `summary.available + current.quantity` (mismo patrón que `upsertMemberStockAllocation`).
-
-No existe (todavía) ningún patrón de locking manual en el repo (`$queryRaw` se usa hoy solo para reportes read-only en `lib/api/reportes.ts`) — sería el primer caso. Antes de implementarlo, probar bajo concurrencia real (dos llamadas simultáneas a una función lockeada pidiendo cada una más de la mitad del `available`, confirmar que solo una tiene éxito).
+- **La usan todas las mutaciones que leen `available` y después escriben:** `createTicketTypeWithLimit`, `updateTicketTypeWithLimit` (cuando cambia `quantity`), `adjustTicketTypeStock`, `upsertMemberStockAllocation`, `cancelStockPackage` y `adjustProducerStock` (superadmin). Adentro, **todas** las lecturas pasan el `tx`: `getProducerStockSummary(producerId, tx)`.
+- **Orden de locks:** primero el de productora y después el de fila del tipo (`lockTicketType`). Las ventas solo toman el de fila, así que no hay ciclos posibles.
+- **No lo necesitan** porque solo suben el pool o lo liberan: `confirmStockPackagePurchase`, `createStockPackage` y `removeMemberStockAllocation`.
+- **Mutación nueva del pool:** envolverla con `withProducerStockLock` y leer con el `tx`.
+- **`$executeRaw`, no `$queryRaw`:** `pg_advisory_xact_lock` devuelve `void`, que `$queryRaw` no sabe deserializar.
+- **`updateTicketTypeWithLimit`** ya no duplica el cálculo del pool: usa `summary.available + quantity actual`. Su piso pasó a ser lo comprometido.
+- **Prueba (Postgres local):** pool de 3 y 8 altas simultáneas de 1. Sin lock entraron 8 y 6; con lock, exactamente 3. Ventas y ajustes del mismo tipo intercalados terminaron coherentes y sin deadlocks.

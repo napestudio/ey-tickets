@@ -39,6 +39,16 @@ export function priceOrder(input: {
   };
 }
 
+/**
+ * A discount code covers this many units per purchase. Enforced on the server
+ * (createSecureOrder, createCashOrder); the sale forms only mirror it. It used
+ * to be UI-only, so a crafted request got the discount on 10 units.
+ */
+export const MAX_UNITS_WITH_DISCOUNT_CODE = 1;
+
+export const DISCOUNT_CODE_UNITS_MESSAGE =
+  "Con un código de descuento se puede comprar 1 entrada por compra.";
+
 /** Discount % of a code if it can be applied right now, else 0. */
 export function activeDiscountPercent(
   code: { status: string; expiresAt: Date | null; discount: number | null } | null,

@@ -72,7 +72,7 @@ Para agregar una ruta nueva hacen falta tres cosas: el ítem en `ALL_NAV_ITEMS` 
 **Todo lo exportado desde un archivo `"use server"` es un endpoint público.** Toda action nueva tiene que resolver al usuario desde la sesión y validar que el recurso sea de su productora. Nunca confiar en un `producerId`/`userId` que llegue como argumento. Una action que solo se usa dentro del archivo **no se exporta**, y si no la usa nadie, se borra.
 
 **Guards (`lib/auth/action-guards.ts`):** es un módulo normal, no `"use server"`, así que sus funciones no quedan expuestas como endpoints.
-- `requireUser()` y `requirePermission(perm)`.
+- `requireUser()` y `requirePermission(perm, options?)`. Con un permiso que no termina en `:view`, bloquea a las productoras suspendidas, salvo que se pase `{ allowBlockedProducer: true }`. Esa opción es solo para cerrar ventas ya hechas, como confirmar o cancelar una transferencia, y `requireEventAccess` acepta la misma.
 - `requireProducerAdmin()`: OWNER/ADMIN o superadmin; devuelve el `producerId`.
 - `requireEventAccess(eventId, perm)`: el evento existe, es de la productora y el rol tiene el permiso. Usa `getEventHeader`, que está cacheado, así que cuesta 0 queries si la página ya cargó el evento.
 - `requireTicketTypeAccess`, `requireDiscountCodeAccess`, `requireTicketOrdersAccess` y `requireEventVenueAccess`: resuelven el evento desde la DB, nunca desde el cliente.

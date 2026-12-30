@@ -5,7 +5,7 @@ import { TicketType } from "@/types/tickets";
 import { formatPrice } from "@/lib/utils";
 
 type props = {
-  order?: Partial<Order>;
+  order?: Partial<Order> & { appliedDiscountPercent?: number | null };
   groupedEventDates: string;
   groupedTicketDates: string;
   ticketType?: Partial<TicketType> | undefined;
@@ -28,11 +28,9 @@ export default function OrderTotal({
   const serviceChargeAmount = order?.serviceChargeAmount ?? 0;
   const total = order?.totalPrice ?? 0;
 
-  // Only used for the "(N%)" label; the server only links the code to the
-  // order when it was actually applied.
-  const discountPercent =
-    order?.event?.discountCode?.find((code) => code.id === order.discountCode)
-      ?.discount ?? null;
+  // Only used for the "(N%)" label. The server sends just the % of the code
+  // applied to this order (never the event's list of codes).
+  const discountPercent = order?.appliedDiscountPercent ?? null;
   const hasDiscount = discountAmount > 0;
 
   return (

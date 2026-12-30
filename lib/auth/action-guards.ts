@@ -57,11 +57,25 @@ export async function requireUser(): Promise<AuthedSession> {
   return session as AuthedSession;
 }
 
-export async function requirePermission(permission: Permission): Promise<AuthedSession> {
+export type GuardOptions = {
+  /**
+   * Allowed while the producer is suspended: settling sales already made
+   * (confirming or canceling a bank transfer the buyer already sent). Every
+   * other mutation stays blocked.
+   */
+  allowBlockedProducer?: boolean;
+};
+
+export async function requirePermission(
+  permission: Permission,
+  options: GuardOptions = {},
+): Promise<AuthedSession> {
   const session = await requireUser();
   if (!can(session.user, permission)) throw new UserError(UNAUTHORIZED);
   // Anything that is not a read is a mutation: blocked for suspended producers.
-  if (!permission.endsWith(":view")) assertProducerOperational(session.user);
+  if (!permission.endsWith(":view") && !options.allowBlockedProducer) {
+    assertProducerOperational(session.user);
+  }
   return session;
 }
 
@@ -81,8 +95,9 @@ export async function requireProducerAdmin(): Promise<{
 export async function requireEventAccess(
   eventId: string,
   permission: Permission,
+  options: GuardOptions = {},
 ): Promise<AuthedSession> {
-  const session = await requirePermission(permission);
+  const session = await requirePermission(permission, options);
   // getEventHeader is cache()d: free when the page already loaded the event.
   const event = await getEventHeader(eventId);
   if (!event) throw new UserError("Evento no encontrado");

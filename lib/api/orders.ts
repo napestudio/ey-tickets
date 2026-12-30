@@ -12,19 +12,9 @@ export type BuyerData = {
   phone: string;
 };
 
-export async function createOrder(data: Prisma.OrderUncheckedCreateInput) {
-  return await prisma.order.create({
-    data,
-    include: {
-      ticketType: true,
-      event: {
-        include: {
-          discountCode: true,
-        },
-      },
-    },
-  });
-}
+// Orders are created only inside a transaction that reserves the units first
+// (reserveTicketUnits, lib/api/ticket-availability.ts): there is deliberately
+// no plain createOrder helper here.
 
 export async function getOrderById(orderId: string) {
   return await prisma.order.findUnique({
@@ -35,7 +25,9 @@ export async function getOrderById(orderId: string) {
       ticketType: true,
       event: {
         include: {
-          discountCode: true,
+          // NEVER include the event's discountCode list here: this order goes
+          // to the buyer's browser (/orders/[id]) and it leaked every code of
+          // the event. The applied code's % comes from getOrderForCheckout.
           eventPayments: {
             // Solo métodos con los que hoy se puede cobrar (MP vinculado/activo)
             where: {
@@ -107,6 +99,23 @@ export async function getPaidOrdersDataByEvent(eventId: string) {
       },
     },
   });
+}
+
+/**
+ * Public order page (/orders/[id], no login: the order id is the secret): the
+ * order plus the % of the discount code applied to it, if any — only that
+ * number, never the codes themselves.
+ */
+export async function getOrderForCheckout(orderId: string) {
+  const order = await getOrderById(orderId);
+  if (!order) return null;
+  const applied = order.discountCode
+    ? await prisma.discountCode.findUnique({
+        where: { id: order.discountCode },
+        select: { discount: true },
+      })
+    : null;
+  return { ...order, appliedDiscountPercent: applied?.discount ?? null };
 }
 
 /**

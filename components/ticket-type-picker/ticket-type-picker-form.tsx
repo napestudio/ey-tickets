@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/use-toast";
 import { formatPrice } from "@/lib/utils";
 import { createSecureOrder } from "@/lib/actions";
 import { maxUnitsPerSale, remainingUnits } from "@/lib/ticket-units";
+import { MAX_UNITS_WITH_DISCOUNT_CODE } from "@/lib/order-pricing";
 import { TicketType } from "@/types/tickets";
 import { Minus, Plus, Tag, X, CheckCircle2 } from "lucide-react";
 
@@ -83,7 +84,7 @@ export default function TicketTypePickerForm({
   // Capped by what is left, not only by limitPerSale (it offered 10 when 2
   // were left; the server rejects the excess anyway).
   const effectiveMaxQty = appliedCode
-    ? 1
+    ? MAX_UNITS_WITH_DISCOUNT_CODE
     : selectedTicket
       ? Math.max(1, maxUnitsPerSale(selectedTicket, soldTickets))
       : 10;

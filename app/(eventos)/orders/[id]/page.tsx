@@ -4,7 +4,8 @@ import OrderTimeOut from "@/components/order-time-out/order-time-out";
 import ScrollToTopOnce from "@/components/order-time-out/scroll-to-top-once";
 import OrderTotal from "@/components/order-total/order-total";
 import EventsMarquee from "@/components/website/events/EventsMarquee";
-import { getOrderById, getServiceCharge } from "@/lib/actions";
+import { getServiceCharge } from "@/lib/actions";
+import { getOrderForCheckout } from "@/lib/api/orders";
 import { datesFormater } from "@/lib/utils";
 import { Order } from "@/types/order";
 import { TicketType } from "@/types/tickets";
@@ -25,7 +26,7 @@ export default async function OrderPage({
     await searchParams;
   const returnedApproved =
     mpStatus === "approved" || mpCollectionStatus === "approved";
-  const order = await getOrderById(id);
+  const order = await getOrderForCheckout(id);
   const evento = order?.event;
   let serviceCharge;
   if (evento) {
@@ -54,16 +55,6 @@ export default async function OrderPage({
                 order.ticketType.discount !== null
                   ? Number(order.ticketType.discount)
                   : null,
-            }
-          : null,
-        event: order.event
-          ? {
-              ...order.event,
-              discountCode:
-                order.event.discountCode?.map((dc) => ({
-                  ...dc,
-                  discount: dc.discount !== null ? Number(dc.discount) : null,
-                })) ?? [],
             }
           : null,
       }

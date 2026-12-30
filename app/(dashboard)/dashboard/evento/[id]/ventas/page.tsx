@@ -7,6 +7,8 @@ import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
 import { getEventHeader } from "@/lib/api/eventos";
 import { getSoldTicketsPaginated } from "@/lib/api/ticket-orders";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
+import { can } from "@/lib/permissions";
 import { ArrowLeft, Landmark, XCircle } from "lucide-react";
 
 export default async function VentasPage({
@@ -15,12 +17,16 @@ export default async function VentasPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [evento, firstPage] = await Promise.all([
+  // The guard and the header are cache()d (shared with the event layout).
+  const [session, evento, firstPage] = await Promise.all([
+    requireEventPageAccess(id),
     getEventHeader(id),
     getSoldTicketsPaginated(id, SOLD_TICKETS_FIRST_PAGE),
   ]);
 
   if (!evento) return null;
+  // Transfers are confirmed by OWNER/ADMIN/MANAGER only (events:edit).
+  const canManageTransfers = can(session.user, "events:edit");
 
   return (
     <div className="space-y-6">
@@ -41,12 +47,14 @@ export default async function VentasPage({
             Ver canceladas
           </Link>
         </Button>
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/dashboard/evento/${id}/transferencias`}>
-            <Landmark className="mr-2 h-4 w-4" />
-            Transferencias pendientes
-          </Link>
-        </Button>
+        {canManageTransfers && (
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/dashboard/evento/${id}/transferencias`}>
+              <Landmark className="mr-2 h-4 w-4" />
+              Transferencias pendientes
+            </Link>
+          </Button>
+        )}
       </div>
       <SoldTicketsTab
         eventId={evento.id}

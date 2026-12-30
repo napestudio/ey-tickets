@@ -6,7 +6,12 @@ import {
   isUserError,
   rethrowUnlessUserError,
 } from "@/lib/user-error";
-import { activeDiscountPercent, priceOrder } from "@/lib/order-pricing";
+import {
+  DISCOUNT_CODE_UNITS_MESSAGE,
+  MAX_UNITS_WITH_DISCOUNT_CODE,
+  activeDiscountPercent,
+  priceOrder,
+} from "@/lib/order-pricing";
 import {
   RESERVATION_TX_OPTIONS,
   markSoldOutIfFull,
@@ -545,6 +550,10 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
 
   const discountPercent = activeDiscountPercent(discountCodeRecord);
   const appliedCodeId = discountPercent > 0 ? discountCodeRecord?.id : undefined;
+  // Also for seats: a whole table with a code would get the discount on N units.
+  if (discountPercent > 0 && effectiveQuantity > MAX_UNITS_WITH_DISCOUNT_CODE) {
+    throw new UserError(DISCOUNT_CODE_UNITS_MESSAGE);
+  }
 
   // Entrada gratuita: el total tiene que ser 0 aunque el tipo tenga un precio
   // cargado (createFreeTicket y el checkout dependen de este total).
@@ -640,6 +649,9 @@ export async function createCashOrder(data: CashOrderInput) {
     throw new UserError("Este tipo de entrada no está disponible.");
   }
   const discountPercent = activeDiscountPercent(code);
+  if (discountPercent > 0 && data.quantity > MAX_UNITS_WITH_DISCOUNT_CODE) {
+    throw new UserError(DISCOUNT_CODE_UNITS_MESSAGE);
+  }
   const pricing = priceOrder({
     unitPrice: Number(ticketType.price),
     isFree: ticketType.isFree,
@@ -704,9 +716,11 @@ export async function createQuickSaleOrder(input: {
   ticketTypeId: string;
   quantity: number;
   eventId: string;
-  paymentMethodId?: string;
 }): Promise<{ ticketIds: string[]; generatedAt: string }> {
   await requireEventSeller(input.eventId);
+  // Door sales are cash: the event's cash method is resolved here (it used to
+  // take whatever payment method id the browser sent).
+  const cashPaymentMethodId = await PaymentMethod.getCashPaymentMethodIdByEvent(input.eventId);
   // Light loader (prices already as numbers); getEventById pulled payments, codes, etc.
   const event = await Eventos.getEventForSale(input.eventId);
   if (!event) {
@@ -739,7 +753,7 @@ export async function createQuickSaleOrder(input: {
         lastName: event.title,
         email: event.producer!.email,
         dni: "12345678",
-        paymentMethodId: input.paymentMethodId,
+        paymentMethodId: cashPaymentMethodId ?? undefined,
       },
       include: { ticketType: true },
     });
@@ -777,14 +791,6 @@ export async function createQuickSaleOrder(input: {
     ticketIds: createdTickets.map((t) => t.id),
     generatedAt: generatedAt.toISOString(),
   };
-}
-
-export async function getOrderById(orderId: string) {
-  try {
-    return serialize(await Orders.getOrderById(orderId));
-  } catch (error) {
-    rethrowUnlessUserError(error, "Error get order by id");
-  }
 }
 
 /**
@@ -1284,13 +1290,18 @@ export async function createTransferOrder(
 // TRANSFER ORDER CONFIRMATION (producer dashboard)
 // ─────────────────────────────────────────────
 
+/**
+ * Confirming a transfer issues tickets on the producer's word that the money
+ * arrived in its bank account: OWNER/ADMIN/MANAGER only (events:edit), not
+ * SELLER (it used to check only that the event was the producer's). Allowed
+ * while the producer is suspended: it settles purchases already made.
+ */
+async function requireTransferManager(eventId: string) {
+  return requireEventAccess(eventId, "events:edit", { allowBlockedProducer: true });
+}
+
 export async function getPendingTransferOrdersAction(eventId: string) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new UserError("No autorizado.");
-  const event = await Eventos.getEventHeader(eventId);
-  if (!event || event.producerId !== session.user.producerId) {
-    throw new UserError("No autorizado.");
-  }
+  await requireTransferManager(eventId);
   const orders = await Orders.getPendingTransferOrdersByEvent(eventId);
   return orders.map((order) => ({
     id: order.id,
@@ -1306,12 +1317,7 @@ export async function getPendingTransferOrdersAction(eventId: string) {
 }
 
 export async function confirmTransferOrderAction(orderId: string, eventId: string) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new UserError("No autorizado.");
-  const event = await Eventos.getEventById(eventId);
-  if (!event || event.producerId !== session.user.producerId) {
-    throw new UserError("No autorizado.");
-  }
+  const session = await requireTransferManager(eventId);
 
   const confirmed = await prisma.order.updateMany({
     where: { id: orderId, eventId, status: "AWAITING_TRANSFER" },
@@ -1326,12 +1332,7 @@ export async function confirmTransferOrderAction(orderId: string, eventId: strin
 }
 
 export async function cancelTransferOrderAction(orderId: string, eventId: string) {
-  const session = await getSession();
-  if (!session?.user?.id) throw new UserError("No autorizado.");
-  const event = await Eventos.getEventById(eventId);
-  if (!event || event.producerId !== session.user.producerId) {
-    throw new UserError("No autorizado.");
-  }
+  await requireTransferManager(eventId);
 
   await prisma.order.updateMany({
     where: { id: orderId, eventId, status: "AWAITING_TRANSFER" },

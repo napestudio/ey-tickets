@@ -28,23 +28,54 @@ export async function getProducerTotalPool(producerId: string): Promise<number> 
 
 type ProducerPoolTotals = Omit<StockSummary, "soldTickets">;
 
+/** A transaction client, or the global client (the default) outside one. */
+type Db = Prisma.TransactionClient;
+
+/**
+ * Options of the pool transactions: concurrent mutations of the same producer
+ * queue on its lock, and that wait counts against Prisma's interactive
+ * transaction limits (defaults: maxWait 2s, timeout 5s).
+ */
+const POOL_TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 } as const;
+
+/**
+ * Serializes every mutation that reads the producer's `available` pool and
+ * then writes (creating/editing ticket types, stock adjustments, member
+ * allocations, canceling/adjusting packages). Without it two concurrent
+ * requests read the same remaining pool and both pass, committing more than
+ * the producer bought. pg_advisory_xact_lock is released when the transaction
+ * ends; a hashtext collision between two producers only adds contention.
+ * Lock order: this one FIRST, then a ticket type's row lock
+ * (ticket-availability.ts), never the other way round.
+ */
+export async function withProducerStockLock<T>(
+  producerId: string,
+  fn: (tx: Db) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${producerId})::bigint)`;
+    return fn(tx);
+  }, POOL_TX_OPTIONS);
+}
+
 /** The three pool aggregates that define `available` (see skill ticket-stock-flow). */
 async function getProducerPoolTotals(
-  producerId: string
+  producerId: string,
+  db: Db = prisma,
 ): Promise<ProducerPoolTotals> {
   const [packages, ticketTypesUsage, memberAllocations] = await Promise.all([
-    prisma.stockPackage.aggregate({
+    db.stockPackage.aggregate({
       _sum: { quantity: true },
       where: { producerId, status: "ACTIVE", paymentStatus: "PAID" },
     }),
-    prisma.ticketType.aggregate({
+    db.ticketType.aggregate({
       _sum: { quantity: true },
       where: {
         event: { producerId },
         NOT: { status: "DELETED" },
       },
     }),
-    prisma.memberStockAllocation.aggregate({
+    db.memberStockAllocation.aggregate({
       _sum: { quantity: true },
       where: { producerId },
     }),
@@ -58,12 +89,14 @@ async function getProducerPoolTotals(
   return { totalPool, usedByTicketTypes, allocatedToMembers, available };
 }
 
+/** Pass the `tx` of withProducerStockLock when validating a pool mutation. */
 export async function getProducerStockSummary(
-  producerId: string
+  producerId: string,
+  db: Db = prisma,
 ): Promise<StockSummary> {
   const [totals, soldOrders] = await Promise.all([
-    getProducerPoolTotals(producerId),
-    prisma.order.aggregate({
+    getProducerPoolTotals(producerId, db),
+    db.order.aggregate({
       _sum: { quantity: true },
       where: {
         status: "PAID",
@@ -200,24 +233,26 @@ export async function upsertMemberStockAllocation(data: {
 }): Promise<void> {
   const { producerId, userId, quantity } = data;
 
-  const [summary, existing] = await Promise.all([
-    getProducerStockSummary(producerId),
-    getMemberStockAllocation(userId),
-  ]);
+  await withProducerStockLock(producerId, async (tx) => {
+    const [summary, existing] = await Promise.all([
+      getProducerStockSummary(producerId, tx),
+      tx.memberStockAllocation.findUnique({ where: { userId } }),
+    ]);
 
-  const currentAlloc = existing?.quantity ?? 0;
-  const availableForReassignment = summary.available + currentAlloc;
+    const currentAlloc = existing?.quantity ?? 0;
+    const availableForReassignment = summary.available + currentAlloc;
 
-  if (quantity > availableForReassignment) {
-    throw new UserError(
-      `No hay suficiente stock disponible. Disponible: ${availableForReassignment}, solicitado: ${quantity}`
-    );
-  }
+    if (quantity > availableForReassignment) {
+      throw new UserError(
+        `No hay suficiente stock disponible. Disponible: ${availableForReassignment}, solicitado: ${quantity}`
+      );
+    }
 
-  await prisma.memberStockAllocation.upsert({
-    where: { userId },
-    create: { producerId, userId, quantity },
-    update: { quantity },
+    await tx.memberStockAllocation.upsert({
+      where: { userId },
+      create: { producerId, userId, quantity },
+      update: { quantity },
+    });
   });
 }
 

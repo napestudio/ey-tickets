@@ -90,6 +90,8 @@ export const DASHBOARD_ROUTE_RULES: RouteRule[] = [
   { pattern: /^\/dashboard\/evento\/[^/]+\/detalles(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/mapa(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/vender-entrada(\/.*)?$/, requires: "events:sell" },
+  // Confirming a transfer issues tickets: not for SELLER (same rule as the actions).
+  { pattern: /^\/dashboard\/evento\/[^/]+\/transferencias(\/.*)?$/, requires: "events:edit" },
   { pattern: /^\/dashboard\/evento\/[^/]+\/validadores(\/.*)?$/, requires: "events:validators" },
   { pattern: /^\/dashboard\/evento(\/.*)?$/, requires: "events:view" },
   // Listado de eventos

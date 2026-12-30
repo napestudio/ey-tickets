@@ -61,13 +61,11 @@ export default function QuickSaleForm({
   eventId,
   eventTitle,
   soldTickets,
-  cashPaymentMethodId,
 }: {
   tickets: TicketTypeItem[];
   eventId: string;
   eventTitle: string;
   soldTickets?: SoldTickets;
-  cashPaymentMethodId?: string;
 }) {
   const firstAvailable = tickets.find(
     (t) =>
@@ -99,7 +97,6 @@ export default function QuickSaleForm({
         ticketTypeId: selectedTicketTypeId,
         quantity: parseInt(quantity),
         eventId,
-        paymentMethodId: cashPaymentMethodId,
       });
       setSaleResult(result);
     } catch (error) {

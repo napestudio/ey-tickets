@@ -1,6 +1,7 @@
 "use client";
 
 import { getActionErrorMessage } from "@/lib/user-error";
+import { MAX_UNITS_WITH_DISCOUNT_CODE } from "@/lib/order-pricing";
 import {
   type CommittedUnits,
   maxUnitsPerSale,
@@ -335,7 +336,7 @@ export default function BuyTicketForm({
                       </FormControl>
                       <SelectContent>
                         {Array.from(
-                          { length: discount ? 1 : maxQty },
+                          { length: discount ? MAX_UNITS_WITH_DISCOUNT_CODE : maxQty },
                           (_, i) => i + 1,
                         ).map((n) => (
                           <SelectItem key={n} value={String(n)}>
