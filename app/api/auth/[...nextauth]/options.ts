@@ -1,9 +1,7 @@
-import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
-import { NextAuthOptions, User } from "next-auth";
+import { NextAuthOptions } from "next-auth";
 import { JWT } from "next-auth/jwt";
 
-import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import { getSessionMembership } from "@/lib/api/auth-membership";
 import { mapMembershipToToken } from "@/lib/auth/session-membership";
@@ -11,31 +9,32 @@ import { mapMembershipToToken } from "@/lib/auth/session-membership";
 import bcrypt from "bcryptjs";
 
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma as any),
+  // Email + password only. Google sign-in was never used and was removed
+  // (2026-12-30) together with the Prisma adapter, which only served OAuth
+  // accounts. Users are created by registerUser (invitation flow).
   providers: [
-    GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-    }),
     CredentialsProvider({
       name: "Credentials",
       credentials: {
         email: { label: "Email", type: "email", placeholder: "E-mail" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials: any) {
-        const user: any = await prisma.user.findUnique({
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials.password) return null;
+        const user = await prisma.user.findUnique({
           where: { email: credentials.email },
+          select: { id: true, email: true, name: true, image: true, password: true },
         });
 
-        if (!user) return null;
+        // A user without password cannot log in with credentials: reject
+        // instead of letting bcrypt throw.
+        if (!user?.password || !user.email) return null;
 
-        const { password, ...props } = user;
-        const valid = await bcrypt.compare(credentials.password, password);
-
+        const valid = await bcrypt.compare(credentials.password, user.password);
         if (!valid) return null;
 
-        return props;
+        // The jwt callback only needs the id; membership is loaded there.
+        return { id: user.id, email: user.email, name: user.name, image: user.image };
       },
     }),
   ],
@@ -49,79 +48,6 @@ export const authOptions: NextAuthOptions = {
     strategy: "jwt",
   },
   callbacks: {
-    async signIn({ user, account }: { user: User; account: any }) {
-      try {
-        const { name, email, image } = user;
-
-        const existingUser = await prisma.user.findUnique({
-          where: { email: email! },
-        });
-
-        // Usuario ya existe: permitir acceso
-        if (existingUser) {
-          return true;
-        }
-
-        // Usuario nuevo: buscar invitación aceptada
-        const invitation = await prisma.invitation.findFirst({
-          where: { email: email!, accepted: true },
-        });
-
-        if (!invitation || !invitation.producerId) {
-          return false;
-        }
-
-        // Crear el usuario
-        const newUser = await prisma.user.create({
-          data: {
-            name,
-            email,
-            image,
-            emailVerified: null,
-            isSuperAdmin: false,
-          },
-        });
-
-        // Crear la membresía en la productora
-        await prisma.producerMember.create({
-          data: {
-            userId: newUser.id,
-            producerId: invitation.producerId,
-            role: invitation.role,
-          },
-        });
-
-        // Crear Account para OAuth (Google)
-        if (account?.provider === "google") {
-          await prisma.account.create({
-            data: {
-              userId: newUser.id,
-              type: account.type,
-              provider: account.provider,
-              providerAccountId: account.providerAccountId,
-              access_token: account.access_token,
-              token_type: account.token_type,
-              id_token: account.id_token,
-              scope: account.scope,
-              expires_at: account.expires_at,
-              refresh_token: account.refresh_token,
-              session_state: account.session_state,
-            },
-          });
-        }
-
-        // Crear configuración personal del usuario
-        await prisma.userConfiguration.create({
-          data: { userId: newUser.id },
-        });
-
-        return true;
-      } catch (error) {
-        console.error("Error en signIn callback:", error);
-        return false;
-      }
-    },
-
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;

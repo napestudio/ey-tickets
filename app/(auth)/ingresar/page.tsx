@@ -1,5 +1,4 @@
 import { getSession } from "@/lib/auth/get-session";
-import SignInButton from "@/app/(dashboard)/dashboard/components/sign-in-button/sign-in-button";
 import { redirect } from "next/navigation";
 import LoginForm from "./login-form";
 import InstallAppButton from "./install-app-button";
@@ -27,10 +26,6 @@ export default async function Ingresar() {
         <LoginForm />
         <InstallAppButton />
         <hr className="mx-auto w-4/5 border-black" />
-        {/* <div className="flex items-center flex-col justify-center gap-2 w-3/4 mx-auto">
-            <h4 className="font-bold">O ingresar con</h4>
-            <SignInButton />
-          </div> */}
         <div className="text-center text-sm text-neutral-100 dark:text-neutral-50">
           <Link
             href="/ingresar/reset"
