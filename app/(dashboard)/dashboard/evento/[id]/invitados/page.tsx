@@ -3,11 +3,11 @@ import Link from "next/link";
 import InvitadosTab from "@/components/dashboard/event-details/invitados-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getSoldTicketCountsByTypeAction } from "@/lib/actions";
 import { requireEventPageAccess } from "@/lib/auth/page-guards";
 import { getEventHeader } from "@/lib/api/eventos";
 import { getSoldTicketsPaginated } from "@/lib/api/ticket-orders";
 import { getTicketTypesForClient } from "@/lib/api/ticket-types";
+import { getCommittedUnitsByEvent } from "@/lib/api/ticket-availability";
 import { can } from "@/lib/permissions";
 import { ArrowLeft, User, XCircle } from "lucide-react";
 import { AddInvitationDialog } from "@/components/dashboard/add-invitation-dialog";
@@ -28,7 +28,9 @@ export default async function InvitadosPage({
       requireEventPageAccess(id),
       getEventHeader(id),
       getTicketTypesForClient(id),
-      getSoldTicketCountsByTypeAction(id),
+      // Committed units (the dialog used to subtract issued QRs, canceled
+      // ones included, from a quantity measured in units).
+      getCommittedUnitsByEvent(id),
       showList
         ? getSoldTicketsPaginated(id, {
             page: 1,

@@ -1,7 +1,7 @@
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import QuickSaleForm from "@/components/dashboard/quick-sale-form";
 import { Button } from "@/components/ui/button";
-import { getSoldTicketsByType } from "@/lib/actions";
+import { getCommittedUnitsByEvent } from "@/lib/api/ticket-availability";
 import { getEventForSale } from "@/lib/api/eventos";
 import { getCashPaymentMethodIdByEvent } from "@/lib/api/payment-methods";
 import { ArrowLeft } from "lucide-react";
@@ -11,7 +11,8 @@ async function getPageData(id: string) {
   // The three loaders only need the event id from the URL: run them together.
   const [evento, soldTickets, cashPaymentMethodId] = await Promise.all([
     getEventForSale(id),
-    getSoldTicketsByType(id),
+    // Units paid, awaiting transfer or in an open checkout (not sellable).
+    getCommittedUnitsByEvent(id),
     getCashPaymentMethodIdByEvent(id),
   ]);
   if (!evento) return null;

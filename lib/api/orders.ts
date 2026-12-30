@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import {prisma} from "../prisma";
 import { getStats } from "./eventos";
 import { checkoutEventPaymentsWhere } from "./mercadopago-accounts";
+import { paymentWindowStart } from "./ticket-availability";
 
 export type BuyerData = {
   name: string;
@@ -109,15 +110,17 @@ export async function getPaidOrdersDataByEvent(eventId: string) {
 }
 
 /**
- * Guarda los datos del comprador en una orden que sigue PENDING.
- * Devuelve count 0 si la orden ya fue procesada/expiró.
+ * Guarda los datos del comprador en una orden que sigue PENDING y dentro de su
+ * ventana de pago (sus unidades siguen reservadas; ver ticket-availability.ts).
+ * Devuelve count 0 si la orden ya fue procesada o venció, aunque el contador
+ * del cliente no la haya marcado EXPIRED.
  */
 export async function saveBuyerData(
   orderId: string,
   data: BuyerData & { paymentMethodId?: string },
 ) {
   return await prisma.order.updateMany({
-    where: { id: orderId, status: "PENDING" },
+    where: { id: orderId, status: "PENDING", createdAt: { gt: paymentWindowStart() } },
     data,
   });
 }
@@ -127,15 +130,6 @@ export async function expirePendingOrder(orderId: string) {
   return await prisma.order.updateMany({
     where: { id: orderId, status: "PENDING" },
     data: { status: "EXPIRED" },
-  });
-}
-
-export async function createInvitationOrder(data: Prisma.OrderUncheckedCreateInput) {
-  return await prisma.order.create({
-    data,
-    include: {
-      ticketType: true,
-    },
   });
 }
 
@@ -154,8 +148,9 @@ export async function markOrderAwaitingTransfer(
   orderId: string,
   data: BuyerData & { paymentMethodId: string },
 ) {
+  // Same window as saveBuyerData: an expired checkout lost its reservation.
   return await prisma.order.updateMany({
-    where: { id: orderId, status: "PENDING" },
+    where: { id: orderId, status: "PENDING", createdAt: { gt: paymentWindowStart() } },
     data: { ...data, status: "AWAITING_TRANSFER" },
   });
 }

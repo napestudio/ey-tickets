@@ -3,8 +3,15 @@
 import {
   UserError,
   getActionErrorMessage,
+  isUserError,
   rethrowUnlessUserError,
 } from "@/lib/user-error";
+import { activeDiscountPercent, priceOrder } from "@/lib/order-pricing";
+import {
+  RESERVATION_TX_OPTIONS,
+  markSoldOutIfFull,
+  reserveTicketUnits,
+} from "@/lib/api/ticket-availability";
 
 import * as Eventos from "@/lib/api/eventos";
 import { computeEventEndDate } from "@/lib/api/eventos";
@@ -430,24 +437,22 @@ export async function cancelTicketOrderAction(
   return result;
 }
 
-export type CreateOrderType = {
+/**
+ * What the box office form sends. Status, prices and payment method are NOT
+ * part of it: createCashOrder resolves them on the server.
+ */
+export type CashOrderInput = {
   ticketTypeId: string;
-  status: OrderStatus;
-  quantity: number;
   eventId: string;
+  quantity: number;
+  /** Discount code id picked in the form (validated against the event). */
   hasCode: boolean;
   discountCode: string | undefined;
-  totalPrice: number;
-  subtotal?: number;
-  discountAmount?: number;
-  serviceChargeAmount?: number;
   name?: string;
   lastName?: string;
   email?: string;
   phone?: string;
   dni?: string;
-  paymentMethodId?: string;
-  seatId?: string;
 };
 
 export type CreateSecureOrderInput = {
@@ -538,53 +543,43 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
       throw new UserError(`La cantidad debe ser entre 1 y ${maxQty}.`);
   }
 
-  let discountPercent = 0;
-  let appliedCodeId: string | undefined;
-  if (
-    discountCodeRecord &&
-    discountCodeRecord.status === "ACTIVE" &&
-    (!discountCodeRecord.expiresAt || discountCodeRecord.expiresAt > new Date())
-  ) {
-    discountPercent = discountCodeRecord.discount ?? 0;
-    appliedCodeId = discountCodeRecord.id;
-  }
-
-  const serviceChargeRate =
-    event?.producer?.configuration?.serviceCharge ?? 0;
+  const discountPercent = activeDiscountPercent(discountCodeRecord);
+  const appliedCodeId = discountPercent > 0 ? discountCodeRecord?.id : undefined;
 
   // Entrada gratuita: el total tiene que ser 0 aunque el tipo tenga un precio
   // cargado (createFreeTicket y el checkout dependen de este total).
-  const unitPrice = ticketType.isFree ? 0 : Number(ticketType.price);
-  const baseSubtotal = unitPrice * effectiveQuantity;
-  const discountAmount = discountPercent
-    ? (baseSubtotal * discountPercent) / 100
-    : 0;
-  const afterDiscount = baseSubtotal - discountAmount;
-  const serviceChargeAmount = serviceChargeRate
-    ? (afterDiscount * serviceChargeRate) / 100
-    : 0;
-  const totalPrice = afterDiscount + serviceChargeAmount;
-
-  const orderData: CreateOrderType = {
-    ticketTypeId: input.ticketTypeId,
-    status: "PENDING",
+  const pricing = priceOrder({
+    unitPrice: Number(ticketType.price),
+    isFree: ticketType.isFree,
     quantity: effectiveQuantity,
-    eventId: input.eventId,
-    hasCode: discountPercent > 0,
-    discountCode: appliedCodeId,
-    totalPrice,
-    subtotal: baseSubtotal,
-    discountAmount,
-    serviceChargeAmount,
-    paymentMethodId: input.paymentMethodId,
-    seatId: input.seatId,
-  };
+    discountPercent,
+    serviceChargeRate: event?.producer?.configuration?.serviceCharge ?? 0,
+  });
 
   let orderId: string | null = null;
   try {
-    const result = await Orders.createOrder(orderData);
-    orderId = result.id;
+    // Reserve the units and create the PENDING order in one transaction: they
+    // stay reserved for the 15-minute payment window (ticket-availability.ts).
+    const created = await prisma.$transaction(async (tx) => {
+      await reserveTicketUnits(tx, input.ticketTypeId, effectiveQuantity);
+      return tx.order.create({
+        data: {
+          ticketTypeId: input.ticketTypeId,
+          status: "PENDING",
+          quantity: effectiveQuantity,
+          eventId: input.eventId,
+          hasCode: discountPercent > 0,
+          discountCode: appliedCodeId,
+          ...pricing,
+          paymentMethodId: input.paymentMethodId,
+          seatId: input.seatId,
+        },
+        select: { id: true },
+      });
+    }, RESERVATION_TX_OPTIONS);
+    orderId = created.id;
   } catch (error) {
+    if (isUserError(error)) throw error;
     console.error(error);
     throw new UserError("No se pudo crear la orden. Intentá de nuevo.");
   }
@@ -612,10 +607,69 @@ async function requireEventSeller(eventId: string) {
   return session;
 }
 
-export async function createCashOrder(data: CreateOrderType) {
+/**
+ * Venta en boletería (efectivo). Del formulario se usan solo el tipo de
+ * entrada, la cantidad, el código elegido y los datos del comprador: el
+ * estado, el precio y el método de pago se resuelven acá (antes se guardaba
+ * el total que mandaba el navegador y no se verificaba que el tipo de entrada
+ * fuera de este evento).
+ */
+export async function createCashOrder(data: CashOrderInput) {
   await requireEventSeller(data.eventId);
+  const [ticketType, event, code, cashPaymentMethodId] = await Promise.all([
+    prisma.ticketType.findUnique({
+      where: { id: data.ticketTypeId },
+      select: { eventId: true, status: true, price: true, isFree: true },
+    }),
+    prisma.event.findUnique({
+      where: { id: data.eventId },
+      select: { producer: { select: { configuration: { select: { serviceCharge: true } } } } },
+    }),
+    data.hasCode && data.discountCode
+      ? prisma.discountCode.findFirst({
+          where: { id: data.discountCode, eventId: data.eventId },
+          select: { id: true, status: true, expiresAt: true, discount: true },
+        })
+      : Promise.resolve(null),
+    PaymentMethod.getCashPaymentMethodIdByEvent(data.eventId),
+  ]);
+  if (!ticketType || ticketType.eventId !== data.eventId) {
+    throw new UserError("El tipo de entrada no es de este evento.");
+  }
+  if (ticketType.status === "DELETED") {
+    throw new UserError("Este tipo de entrada no está disponible.");
+  }
+  const discountPercent = activeDiscountPercent(code);
+  const pricing = priceOrder({
+    unitPrice: Number(ticketType.price),
+    isFree: ticketType.isFree,
+    quantity: data.quantity,
+    discountPercent,
+    serviceChargeRate: event?.producer?.configuration?.serviceCharge ?? 0,
+  });
+
   try {
-    const result = await Orders.createOrder(data);
+    const result = await prisma.$transaction(async (tx) => {
+      await reserveTicketUnits(tx, data.ticketTypeId, data.quantity);
+      return tx.order.create({
+        data: {
+          ticketTypeId: data.ticketTypeId,
+          eventId: data.eventId,
+          status: "PAID",
+          quantity: data.quantity,
+          hasCode: discountPercent > 0,
+          discountCode: discountPercent > 0 ? code?.id : undefined,
+          ...pricing,
+          name: data.name,
+          lastName: data.lastName,
+          email: data.email,
+          phone: data.phone,
+          dni: data.dni,
+          paymentMethodId: cashPaymentMethodId ?? undefined,
+        },
+        include: { ticketType: true },
+      });
+    }, RESERVATION_TX_OPTIONS);
     if (result) {
       const dates = JSON.parse(result.ticketType.dates!);
       const is2x1 = result.ticketType.buyGet === 2;
@@ -665,27 +719,31 @@ export async function createQuickSaleOrder(input: {
   const ticketType = event.ticketTypes.find(
     (tt) => tt.id === input.ticketTypeId
   );
-  const totalPrice = ticketType ? ticketType.price * input.quantity : 0;
-
-  const orderData: CreateOrderType = {
-    ticketTypeId: input.ticketTypeId,
-    status: "PAID",
-    quantity: input.quantity,
-    eventId: input.eventId,
-    hasCode: false,
-    discountCode: undefined,
-    totalPrice,
-    name: "Venta Puerta",
-    lastName: event.title,
-    email: event.producer.email,
-    dni: "12345678",
-    paymentMethodId: input.paymentMethodId,
-  };
-
-  const result = await Orders.createOrder(orderData);
-  if (!result) {
-    throw new UserError("Error creando la orden");
+  // It used to go on with price 0 when the ticket type was not this event's.
+  if (!ticketType) {
+    throw new UserError("El tipo de entrada no es de este evento.");
   }
+  const totalPrice = ticketType.isFree ? 0 : ticketType.price * input.quantity;
+
+  const result = await prisma.$transaction(async (tx) => {
+    await reserveTicketUnits(tx, input.ticketTypeId, input.quantity);
+    return tx.order.create({
+      data: {
+        ticketTypeId: input.ticketTypeId,
+        status: "PAID",
+        quantity: input.quantity,
+        eventId: input.eventId,
+        hasCode: false,
+        totalPrice,
+        name: "Venta Puerta",
+        lastName: event.title,
+        email: event.producer!.email,
+        dni: "12345678",
+        paymentMethodId: input.paymentMethodId,
+      },
+      include: { ticketType: true },
+    });
+  }, RESERVATION_TX_OPTIONS);
 
   const generatedAt = new Date();
   const dates: DatesType[] = JSON.parse(result.ticketType.dates!);
@@ -713,13 +771,7 @@ export async function createQuickSaleOrder(input: {
   });
 
   const createdTickets = await TicketOrders.createTicketOrder(ticketsData);
-
-  if (createdTickets.length > 0) {
-    const stats = await getStats({ ticketTypeId: result.ticketTypeId });
-    if (stats.totalSold >= createdTickets[0].ticketType?.quantity!) {
-      updateTicketType({ status: "SOLDOUT" }, result.ticketTypeId);
-    }
-  }
+  await markSoldOutIfFull(result.ticketTypeId);
 
   return {
     ticketIds: createdTickets.map((t) => t.id),
@@ -1188,11 +1240,20 @@ export async function createTransferOrder(
   });
   if (!assigned) throw new UserError("Método de pago no disponible para este evento.");
 
+  // Only a PENDING order still inside its payment window (its units are
+  // reserved) can become a transfer, which then holds them until confirmed.
   const updated = await Orders.markOrderAwaitingTransfer(orderId, {
     ...buyer,
     paymentMethodId,
   });
-  if (updated.count === 0) return; // orden ya procesada/expirada, no-op
+  if (updated.count === 0) {
+    const current = await prisma.order.findUnique({
+      where: { id: orderId },
+      select: { status: true },
+    });
+    if (current?.status === "AWAITING_TRANSFER") return; // double click: no-op
+    throw new UserError("La orden venció. Volvé a elegir tus entradas.");
+  }
 
   const fullOrder = await Orders.getOrderById(orderId);
   if (!fullOrder || !fullOrder.email) return;
@@ -1699,29 +1760,6 @@ export async function confirmNewPassword(password: string, token: string) {
   }
 }
 
-export async function getSoldTicketsByType(eventId: string) {
-  try {
-    const orders = await prisma.order.groupBy({
-      by: ["ticketTypeId"],
-      where: { eventId, status: "PAID" },
-      _sum: { quantity: true },
-    });
-
-    const ticketCounts: Record<string, { count: number }> = {};
-    for (const order of orders) {
-      if (order.ticketTypeId) {
-        ticketCounts[order.ticketTypeId] = {
-          count: order._sum.quantity ?? 0,
-        };
-      }
-    }
-
-    return ticketCounts;
-  } catch (error) {
-    rethrowUnlessUserError(error, "Error trayendo la cantidad de entradas vendidas");
-  }
-}
-
 export type InvitationMethodInput = {
   quantity: number;
   email: string;
@@ -1805,27 +1843,12 @@ export async function inviteUserToEvent(
     const isCustomizable = !hasFullIdentity;
     const customizationToken = isCustomizable ? randomUUID() : undefined;
 
-    // Capacity check: ensure the ticket type has enough remaining slots.
-    // Invitations are no longer deducted from ticketType.quantity; instead they
-    // are counted directly as consumed capacity (like regular sales).
-    const [ticketTypeCapacity, usedCapacity] = await Promise.all([
-      prisma.ticketType.findUniqueOrThrow({
-        where: { id: data.ticketTypeId },
-        select: { quantity: true, eventId: true },
-      }),
-      prisma.order.aggregate({
-        _sum: { quantity: true },
-        where: { ticketTypeId: data.ticketTypeId, status: "PAID" },
-      }),
-    ]);
-    if (ticketTypeCapacity.eventId !== data.eventId) {
+    const invitedTicketType = await prisma.ticketType.findUnique({
+      where: { id: data.ticketTypeId },
+      select: { eventId: true },
+    });
+    if (!invitedTicketType || invitedTicketType.eventId !== eventId) {
       throw new UserError("El tipo de entrada no es de este evento.");
-    }
-    const consumed = usedCapacity._sum.quantity ?? 0;
-    if (ticketTypeCapacity.quantity < consumed + data.quantity) {
-      throw new UserError(
-        `Sin capacidad: solo quedan ${ticketTypeCapacity.quantity - consumed} lugares disponibles.`,
-      );
     }
 
     const orderPayload = {
@@ -1846,7 +1869,15 @@ export async function inviteUserToEvent(
       customizationToken: customizationToken ?? null,
     };
 
-    const result = await Orders.createInvitationOrder(orderPayload);
+    // Invitations consume the ticket type's units like sales: reserve them in
+    // the same transaction that creates the (PAID, price 0) order.
+    const result = await prisma.$transaction(async (tx) => {
+      await reserveTicketUnits(tx, data.ticketTypeId, data.quantity);
+      return tx.order.create({
+        data: orderPayload,
+        include: { ticketType: true },
+      });
+    }, RESERVATION_TX_OPTIONS);
     if (result) {
       const dates = JSON.parse(result.ticketType.dates!);
       const is2x1 = result.ticketType.buyGet === 2;
@@ -1871,6 +1902,7 @@ export async function inviteUserToEvent(
         }
       });
       const createdTickets = await TicketOrders.createTicketOrder(ticketsData);
+      await markSoldOutIfFull(result.ticketTypeId);
 
       revalidatePath(`/dashboard/evento/${result.eventId}`);
       revalidatePath(`/dashboard/evento/ticket-types/${result.eventId}`);
@@ -2198,11 +2230,6 @@ export async function assignMemberAllocationAction(
     quantity,
   });
   revalidatePath("/dashboard/ticket-stock");
-}
-
-export async function getSoldTicketCountsByTypeAction(eventId: string) {
-  await requireEventAccess(eventId, "events:view");
-  return TicketOrders.getSoldTicketCountsByType(eventId);
 }
 
 export async function getSoldTicketsPaginatedAction(

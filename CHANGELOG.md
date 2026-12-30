@@ -31,6 +31,16 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido
+- **Sobreventa de entradas.** Ya no se pueden vender más entradas que el stock de un tipo de entrada, ni siquiera con compras simultáneas (antes, 12 compras a la vez con 5 disponibles entraban todas). Aplica a la compra online, la boletería, la venta rápida y las invitaciones.
+  - Quien entra al checkout tiene sus entradas reservadas durante los 15 minutos para pagar; si no paga, se liberan solas.
+  - Las compras por transferencia reservan hasta que la productora las confirme o cancele.
+  - Si MercadoPago aprueba un pago después de la ventana de 15 minutos, las entradas se emiten igual (nunca se cobra sin entregar), incluso si la orden ya figuraba vencida, y queda registrado en el log si el tipo se pasó del cupo.
+  - El selector de cantidad del comprador y los formularios del panel ofrecen como máximo lo que queda (antes solo el límite por venta), y un tipo lleno se muestra "Agotado" mientras otros están pagando.
+  - No se puede bajar el stock de un tipo por debajo de lo vendido, invitado o en proceso de compra. Sumar stock a un tipo agotado lo vuelve a habilitar.
+- Boletería y venta rápida mostraban el doble de entradas disponibles en tipos 2x1, la boletería nunca mostraba un tipo como agotado, y el diálogo de invitaciones calculaba lo disponible con la cantidad de QRs (mal en eventos de varias fechas y contando canceladas).
+- Venta en boletería: el precio se calcula en el servidor (antes se guardaba el total que mandaba el navegador) y se verifica que el tipo de entrada sea del evento. La venta rápida tampoco acepta un tipo de entrada de otro evento.
+- Si falla el mail con las entradas (dirección mal escrita, proveedor caído), la venta ya no se informa como fallida: las entradas se emitieron. Antes la boletería mostraba error y se podía vender dos veces.
+- Mapa de asientos: una mesa cuenta como tantas unidades de stock como su capacidad (contaba 1, así que una sola mesa agotaba el sector).
 - En producción, los avisos de error del panel y de la compra muestran el motivo real (productora suspendida, sin permiso, límite alcanzado, stock insuficiente, asiento no disponible, invitación ya completada, etc.). Antes, en el sitio publicado, aparecía un texto genérico en inglés porque Next oculta el mensaje de los errores del servidor. Los errores internos siguen sin mostrarse y ahora quedan registrados en el log del servidor.
 - Venta en boletería: ya no queda un error "sin manejar" en la consola después del aviso de error, y el total se recalcula también cuando cambia solo el descuento aplicado.
 - Tabla de entradas vendidas: si se cambiaba el tamaño de página o el filtro de invitaciones mientras se escribía una búsqueda, la búsqueda podía pisar el resultado con los valores anteriores.

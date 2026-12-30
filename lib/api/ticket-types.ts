@@ -7,6 +7,7 @@ import {
   getProducerStockSummary,
   getMemberStockAllocation,
 } from "./ticket-stock";
+import { getCommittedUnits, lockTicketType } from "./ticket-availability";
 
 export async function getTicketTypesById(ticketTypeId: string) {
   return await prisma.ticketType.findUnique({
@@ -306,27 +307,28 @@ export async function adjustTicketTypeStock(
   reason?: string,
 ): Promise<{ previousQuantity: number; newQuantity: number }> {
   return prisma.$transaction(async (tx) => {
+    // Same row lock as the sales (reserveTicketUnits): a sale and a stock
+    // reduction of the same type cannot interleave.
+    await lockTicketType(tx, ticketTypeId);
     const current = await tx.ticketType.findUniqueOrThrow({
       where: { id: ticketTypeId },
-      select: { quantity: true, eventId: true },
+      select: { quantity: true, eventId: true, status: true },
     });
 
     const previousQuantity = current.quantity;
     const newQuantity = previousQuantity + delta;
 
-    // Floor: cannot go below the total of all PAID orders (regular + invitations)
-    const soldResult = await tx.order.aggregate({
-      _sum: { quantity: true },
-      where: { ticketTypeId, status: "PAID" },
-    });
-    const soldCount = soldResult._sum.quantity ?? 0;
+    // Floor: committed units (paid sales + invitations, transfers awaiting
+    // confirmation and open checkouts) — not only PAID, or a checkout in
+    // progress could be paid with no stock left.
+    const committed = await getCommittedUnits(tx, ticketTypeId);
 
     if (newQuantity < 0) {
       throw new UserError("El stock no puede ser negativo.");
     }
-    if (newQuantity < soldCount) {
+    if (newQuantity < committed) {
       throw new UserError(
-        `No podés reducir a ${newQuantity}. Ya se vendieron ${soldCount} tickets de este tipo.`,
+        `No podés reducir a ${newQuantity}. Hay ${committed} entradas de este tipo vendidas, invitadas o en proceso de compra.`,
       );
     }
 
@@ -362,9 +364,12 @@ export async function adjustTicketTypeStock(
       }
     }
 
+    // Adding stock to a sold-out type reopens it (it stayed SOLDOUT and the
+    // checkout kept rejecting buyers until the status was changed by hand).
+    const reopen = delta > 0 && current.status === "SOLDOUT" && newQuantity > committed;
     await tx.ticketType.update({
       where: { id: ticketTypeId },
-      data: { quantity: newQuantity },
+      data: { quantity: newQuantity, ...(reopen && { status: "ACTIVE" }) },
     });
 
     await tx.ticketStockMovement.create({

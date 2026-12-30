@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "@/components/ui/use-toast";
 import { formatPrice } from "@/lib/utils";
 import { createSecureOrder } from "@/lib/actions";
+import { maxUnitsPerSale, remainingUnits } from "@/lib/ticket-units";
 import { TicketType } from "@/types/tickets";
 import { Minus, Plus, Tag, X, CheckCircle2 } from "lucide-react";
 
@@ -46,13 +47,9 @@ function getTicketDisplayStatus(
   if (ticket.endDate && new Date(ticket.endDate) < new Date()) return "ended";
   // When no custom endDate is set, fall back to the event's saleEndDate
   if (!ticket.endDate && saleEndDate && new Date(saleEndDate) < new Date()) return "ended";
-  // Cross-check sold count only when soldTickets data is available
-  // Use || 1 (not ?? 1) so that buyGet=0 is also treated as 1
-  if (soldTickets && ticket.id) {
-    const bGet = ticket.buyGet || 1;
-    const sold = soldTickets[ticket.id]?.count ?? 0;
-    if (sold > 0 && ticket.quantity <= sold / bGet) return "soldout";
-  }
+  // soldTickets = committed units (paid, awaiting transfer, open checkouts),
+  // already in the same unit as quantity: no division by buyGet.
+  if (soldTickets && remainingUnits(ticket, soldTickets) <= 0) return "soldout";
   return "available";
 }
 
@@ -83,7 +80,13 @@ export default function TicketTypePickerForm({
     : "available";
   const selectedUnavailable = selectedStatus !== "available";
 
-  const effectiveMaxQty = appliedCode ? 1 : (selectedTicket?.limitPerSale ?? 10);
+  // Capped by what is left, not only by limitPerSale (it offered 10 when 2
+  // were left; the server rejects the excess anyway).
+  const effectiveMaxQty = appliedCode
+    ? 1
+    : selectedTicket
+      ? Math.max(1, maxUnitsPerSale(selectedTicket, soldTickets))
+      : 10;
 
   const handleSelect = (ticket: TicketTypeForPicker) => {
     if (getTicketDisplayStatus(ticket, soldTickets, saleEndDate) !== "available") return;

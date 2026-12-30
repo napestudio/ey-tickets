@@ -119,9 +119,19 @@ export async function generateSeatsForEventVenue(
   for (const sectorId of sectorIds) {
     const ticketTypeId = sectorToTicket.get(sectorId);
     if (!ticketTypeId) continue;
-    const count = await prisma.seat.count({
-      where: { eventVenueId, venueSectorId: sectorId },
-    });
+    // Units, not seats: a ROW seat is 1 unit and a TABLE is `tableCapacity`
+    // units — the quantity its order carries (createSecureOrder). Counting one
+    // per table let a single table sell out the whole sector.
+    const [rowSeats, tables] = await Promise.all([
+      prisma.seat.count({
+        where: { eventVenueId, venueSectorId: sectorId, tableCapacity: null },
+      }),
+      prisma.seat.aggregate({
+        _sum: { tableCapacity: true },
+        where: { eventVenueId, venueSectorId: sectorId, tableCapacity: { not: null } },
+      }),
+    ]);
+    const count = rowSeats + (tables._sum.tableCapacity ?? 0);
     const current = await prisma.ticketType.findUniqueOrThrow({
       where: { id: ticketTypeId },
       select: { quantity: true },
