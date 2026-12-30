@@ -48,6 +48,21 @@ export async function getTicketTypesByEventId(eventId: string) {
   });
 }
 
+/**
+ * Same rows as getTicketTypesByEventId (not deleted, by position) with the
+ * Decimal prices converted to numbers, ready to pass to client components.
+ */
+export async function getTicketTypesForClient(
+  eventId: string,
+): Promise<TicketType[]> {
+  const rows = await getTicketTypesByEventId(eventId);
+  return rows.map((tt) => ({
+    ...tt,
+    price: tt.price.toNumber(),
+    discount: tt.discount?.toNumber() ?? null,
+  }));
+}
+
 export type TicketTypeSalesStats = {
   totalSold: number;
   totalRevenue: number;

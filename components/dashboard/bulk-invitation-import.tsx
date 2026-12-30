@@ -30,7 +30,7 @@ interface ParsedRow {
 }
 
 interface BulkInvitationImportProps {
-  evento: Evento;
+  evento: Pick<Evento, "id" | "ticketTypes">;
   soldTickets?: Record<string, { id?: string; title?: string; count?: number }>;
   onSuccess?: () => void;
 }

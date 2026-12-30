@@ -55,13 +55,14 @@ export default function TycketTypeForm({
   remainingTickets,
   redirectTo,
 }: {
-  evento: Evento;
+  // `dates` is nullable in the DB (Event.dates String?).
+  evento: Pick<Evento, "id" | "saleEndDate"> & { dates: string | null };
   remainingTickets: number;
   redirectTo?: string;
 }) {
   const { toast } = useToast();
   const router = useRouter();
-  const parsedEventDates = JSON.parse(evento.dates);
+  const parsedEventDates = JSON.parse(evento.dates ?? "[]");
   const isSingleDate = parsedEventDates.length === 1;
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [hasDiscount, setHasDiscount] = useState<boolean>(false);

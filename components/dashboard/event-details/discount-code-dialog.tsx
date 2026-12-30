@@ -59,7 +59,7 @@ const formSchema = z.object({
 
 interface DiscountCodeDialogProps {
   children: React.ReactNode;
-  evento: Evento;
+  evento: Pick<Evento, "id">;
   code?: DiscountCode;
 }
 

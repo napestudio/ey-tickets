@@ -1,14 +1,14 @@
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import TycketTypeForm from "@/app/(dashboard)/dashboard/components/ticket-type-form/ticket-type-form";
 import { Button } from "@/components/ui/button";
-import { getEventById, getRemainingTicketsForEvent } from "@/lib/actions";
+import { getRemainingTicketsForEvent } from "@/lib/actions";
 import { isOrgAdmin } from "@/lib/permissions";
 import { getUserEventRole } from "@/lib/api/event-members";
+import { getEventHeader } from "@/lib/api/eventos";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { getSession } from "@/lib/auth/get-session";
 import { redirect } from "next/navigation";
-import { Evento } from "@/types/event";
 import { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -23,8 +23,11 @@ export default async function NewTicketTypePage({
   params,
 }: NewTicketTypePageProps) {
   const { id } = await params;
-  const [session, evento] = await Promise.all([getSession(), getEventById(id)]);
-  if (!session) return;
+  // The guard and the header are cache()d (shared with the event layout).
+  const [session, evento] = await Promise.all([
+    requireEventPageAccess(id),
+    getEventHeader(id),
+  ]);
   if (!evento) return;
 
   const { role, id: userId } = session.user;
@@ -53,7 +56,7 @@ export default async function NewTicketTypePage({
         </Button>
       </div>
       <TycketTypeForm
-        evento={evento as unknown as Evento}
+        evento={evento}
         remainingTickets={remainingTickets}
         redirectTo={backHref}
       />

@@ -1,13 +1,14 @@
 import Link from "next/link";
 
-import { getSession } from "@/lib/auth/get-session";
 import InvitadosTab from "@/components/dashboard/event-details/invitados-tab";
 import DashboardHeader from "@/components/dashboard/dashboard-header";
 import { Button } from "@/components/ui/button";
-import { getEventById, getSoldTicketCountsByTypeAction } from "@/lib/actions";
+import { getSoldTicketCountsByTypeAction } from "@/lib/actions";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
+import { getEventHeader } from "@/lib/api/eventos";
 import { getSoldTicketsPaginated } from "@/lib/api/ticket-orders";
+import { getTicketTypesForClient } from "@/lib/api/ticket-types";
 import { can } from "@/lib/permissions";
-import { Evento, EventoWithTicketsType } from "@/types/event";
 import { ArrowLeft, User, XCircle } from "lucide-react";
 import { AddInvitationDialog } from "@/components/dashboard/add-invitation-dialog";
 
@@ -21,23 +22,26 @@ export default async function InvitadosPage({
   const [{ id }, { lista }] = await Promise.all([params, searchParams]);
   const showList = lista === "1";
 
-  const [evento, session] = await Promise.all([getEventById(id), getSession()]);
+  // The guard and the header are cache()d (shared with the event layout).
+  const [session, evento, ticketTypes, soldTickets, listData] =
+    await Promise.all([
+      requireEventPageAccess(id),
+      getEventHeader(id),
+      getTicketTypesForClient(id),
+      getSoldTicketCountsByTypeAction(id),
+      showList
+        ? getSoldTicketsPaginated(id, {
+            page: 1,
+            pageSize: 10,
+            onlyInvitations: true,
+            excludeCanceled: true,
+          })
+        : Promise.resolve(null),
+    ]);
 
-  if (!evento || !session) return null;
+  if (!evento) return null;
 
   const isEventOwner = can(session.user, "events:edit");
-
-  const [soldTickets, listData] = await Promise.all([
-    getSoldTicketCountsByTypeAction(id),
-    showList
-      ? getSoldTicketsPaginated(id, {
-          page: 1,
-          pageSize: 10,
-          onlyInvitations: true,
-          excludeCanceled: true,
-        })
-      : Promise.resolve(null),
-  ]);
 
   return (
     <div className="space-y-6">
@@ -63,7 +67,7 @@ export default async function InvitadosPage({
         </div>
 
         <AddInvitationDialog
-          evento={evento as unknown as Evento}
+          evento={{ id: evento.id, title: evento.title, ticketTypes }}
           soldTickets={soldTickets}
           isEventOwner={isEventOwner}
         >
@@ -77,7 +81,7 @@ export default async function InvitadosPage({
         </AddInvitationDialog>
       </div>
       <InvitadosTab
-        evento={evento as unknown as EventoWithTicketsType}
+        evento={evento}
         initialTickets={listData?.tickets ?? null}
         totalCount={listData?.total ?? 0}
         showList={showList}

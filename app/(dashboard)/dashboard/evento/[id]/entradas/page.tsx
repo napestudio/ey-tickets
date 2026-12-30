@@ -6,9 +6,8 @@ import { Button } from "@/components/ui/button";
 import { getEventHeader } from "@/lib/api/eventos";
 import {
   getTicketTypeSalesStats,
-  getTicketTypesByEventId,
+  getTicketTypesForClient,
 } from "@/lib/api/ticket-types";
-import { TicketType } from "@/types/tickets";
 import { ArrowLeft } from "lucide-react";
 
 export default async function EntradasPage({
@@ -17,20 +16,13 @@ export default async function EntradasPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [evento, rawTicketTypes, salesByType] = await Promise.all([
+  const [evento, ticketTypes, salesByType] = await Promise.all([
     getEventHeader(id),
-    getTicketTypesByEventId(id),
+    getTicketTypesForClient(id),
     getTicketTypeSalesStats(id),
   ]);
 
   if (!evento) return null;
-
-  // Decimal → number before handing the rows to client components.
-  const ticketTypes: TicketType[] = rawTicketTypes.map((tt) => ({
-    ...tt,
-    price: tt.price.toNumber(),
-    discount: tt.discount?.toNumber() ?? null,
-  }));
 
   return (
     <div className="space-y-6">

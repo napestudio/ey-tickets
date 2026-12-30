@@ -313,6 +313,39 @@ export type EventDetailsForEdit = NonNullable<
   Prisma.PromiseReturnType<typeof getEventDetailsForEdit>
 >;
 
+/**
+ * Loader for the edit wizard (evento/[id]/editar): the fields of its 3 steps
+ * (step 1 re-sends category/restrictions/legal text/website, so they must be
+ * loaded) plus the producer's state/city used as default location. One query
+ * instead of getEventById + a sequential getProducerById.
+ */
+export async function getEventForEdit(eventId: string) {
+  return prisma.event.findUnique({
+    where: { id: eventId },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      category: true,
+      legalText: true,
+      website: true,
+      restrictions: true,
+      ageRestriction: true,
+      dates: true,
+      saleEndDate: true,
+      state: true,
+      city: true,
+      address: true,
+      venue: true,
+      producer: { select: { state: true, city: true } },
+    },
+  });
+}
+
+export type EventForEdit = NonNullable<
+  Prisma.PromiseReturnType<typeof getEventForEdit>
+>;
+
 /** Event hub (evento/[id]) loader — same query as getEventHeader. */
 export const getEventForOverview = getEventHeader;
 

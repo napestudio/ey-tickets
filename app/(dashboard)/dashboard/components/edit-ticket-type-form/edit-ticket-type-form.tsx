@@ -75,7 +75,8 @@ export default function EditTycketTypeForm({
   stockMovements,
   maxAddable,
 }: {
-  evento: Evento;
+  // `dates` is nullable in the DB (Event.dates String?).
+  evento: Pick<Evento, "saleEndDate"> & { dates: string | null };
   ticket: TicketType;
   eventId: string;
   soldCount: number;
@@ -103,7 +104,7 @@ export default function EditTycketTypeForm({
   const { toast } = useToast();
   const router = useRouter();
   const backHref = `/dashboard/evento/ticket-types/${eventId}`;
-  const parsedEventDates = JSON.parse(evento.dates as string);
+  const parsedEventDates = JSON.parse(evento.dates ?? "[]");
   const isSingleDate = parsedEventDates.length === 1;
   const parsedTicketDates = JSON.parse(ticket.dates as string);
   const datesValue = parsedTicketDates.map((date: DatesType) => date.date);

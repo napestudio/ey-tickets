@@ -15,7 +15,14 @@ Los clientes usan el dashboard en simultáneo y las tablas (`orders`, `ticket_or
 |---|---|---|
 | Título, estado, tipo, dirección, imágenes, fechas, `producerId` (encabezado de página, hub, chequeo de pertenencia) | `getEventHeader(id)`: `cache()`, solo columnas escalares, sin Decimals. `getEventForOverview` es un alias | `getEventById` |
 | Vender (tipos de entrada con precio como number, descuentos activos, cargo de servicio) | `getEventForSale(id)` | `getSingleEvent`, que trae **todas** las entradas emitidas del evento |
-| El evento con relaciones (formularios que editan tipos, pagos, descuentos) | `getEventById(id)`: pesado, ~7 queries | — |
+| Wizard de edición (`editar`): campos de los 3 pasos + provincia/ciudad de la productora | `getEventForEdit(id)` (1 query) | `getEventById` + `getProducerById` |
+| Tipos de entrada del evento para un componente cliente (precio como number, por `position`) | `getTicketTypesForClient(id)` (`lib/api/ticket-types.ts`) | el `ticketTypes` de `getEventById` |
+| Códigos de descuento activos de un evento | `getDiscountCodesByEvent(id)` (`lib/api/descuento-code.ts`) | el `discountCode` de `getEventById` |
+| El evento con **todas** sus relaciones | `getEventById(id)`: pesado, 5–6 queries. Hoy ninguna página del panel lo necesita (solo `promociones`, que es un stub, y actions internas) | — |
+
+Los componentes que reciben el evento declaran solo los campos que leen (`evento: Pick<Evento, "id" | "dates" | …>`), así tsc avisa si la página no los carga. No pasar `evento as unknown as Evento`: esconde campos faltantes hasta runtime.
+
+Cada página `evento/[id]/*` llama `requireEventPageAccess(id)` además del layout (está cacheado: no suma queries y devuelve la sesión). No depender solo del chequeo del layout.
 
 Las páginas importan los loaders desde `lib/api/*` directo. Las actions de `lib/actions.ts` son para mutaciones o para fetchers de SWR; si un loader devuelve `Decimal`, convertir a number (`serialize()` de `lib/serialize.ts` o un map explícito) antes de pasarlo a componentes cliente.
 

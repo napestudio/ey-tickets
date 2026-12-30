@@ -2,18 +2,17 @@ import DashboardHeader from "@/components/dashboard/dashboard-header";
 import EditTycketTypeForm from "@/app/(dashboard)/dashboard/components/edit-ticket-type-form/edit-ticket-type-form";
 import { Button } from "@/components/ui/button";
 import {
-  getEventById,
   getTicketTypeWithSoldCount,
   getTicketStockMovements,
 } from "@/lib/actions";
 import { getProducerStockSummary } from "@/lib/api/ticket-stock";
 import { isOrgAdmin } from "@/lib/permissions";
 import { getUserEventRole } from "@/lib/api/event-members";
+import { getEventHeader } from "@/lib/api/eventos";
+import { requireEventPageAccess } from "@/lib/auth/page-guards";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { getSession } from "@/lib/auth/get-session";
 import { notFound, redirect } from "next/navigation";
-import { Evento } from "@/types/event";
 import { TicketType } from "@/types/tickets";
 import { Metadata } from "next";
 
@@ -29,8 +28,11 @@ export default async function EditTicketTypePage({
   params,
 }: EditTicketTypePageProps) {
   const { id, ticketTypeId } = await params;
-  const [session, evento] = await Promise.all([getSession(), getEventById(id)]);
-  if (!session) return;
+  // The guard and the header are cache()d (shared with the event layout).
+  const [session, evento] = await Promise.all([
+    requireEventPageAccess(id),
+    getEventHeader(id),
+  ]);
   if (!evento) notFound();
 
   const { role, id: userId } = session.user;
@@ -64,7 +66,7 @@ export default async function EditTicketTypePage({
         </Button>
       </div>
       <EditTycketTypeForm
-        evento={evento as unknown as Evento}
+        evento={evento}
         ticket={{
           ...ticketType,
           price: Number(ticketType.price),

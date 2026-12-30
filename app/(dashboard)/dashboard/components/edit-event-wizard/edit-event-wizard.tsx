@@ -21,7 +21,28 @@ type WizardEventState = {
   step4: WizardStep4Data;
 };
 
-function initState(evento: Evento): WizardEventState {
+/** Fields the 3 steps read (loaded by getEventForEdit). */
+type EditableEvent = Pick<
+  Evento,
+  | "id"
+  | "title"
+  | "description"
+  | "category"
+  | "legalText"
+  | "website"
+  | "restrictions"
+  | "ageRestriction"
+  | "saleEndDate"
+  | "state"
+  | "city"
+  | "address"
+  | "venue"
+> & {
+  // Nullable in the DB (Event.dates String?).
+  dates: string | null;
+};
+
+function initState(evento: EditableEvent): WizardEventState {
   return {
     step1: {
       title: evento.title,
@@ -33,7 +54,7 @@ function initState(evento: Evento): WizardEventState {
       ageRestriction: evento.ageRestriction ?? null,
     },
     step3: {
-      dateTimeSelections: JSON.parse(evento.dates),
+      dateTimeSelections: JSON.parse(evento.dates ?? "[]"),
       saleEndDate: evento.saleEndDate ? new Date(evento.saleEndDate) : new Date(),
     },
     step4: {
@@ -46,7 +67,7 @@ function initState(evento: Evento): WizardEventState {
 }
 
 interface EditEventWizardProps {
-  evento: Evento;
+  evento: EditableEvent;
   producerState?: string;
   producerCity?: string;
 }

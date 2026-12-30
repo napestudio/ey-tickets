@@ -26,6 +26,7 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Las pantallas del panel muestran un esqueleto con la forma de la página mientras cargan, en lugar de un spinner a pantalla completa.
 - Ajustar stock y configurar el mapa de un evento ya no recargan la página dos veces.
 - La tabla de entradas vendidas y canceladas trae los datos del evento y de los tipos de entrada una sola vez por página, en vez de repetirlos en cada fila (2 consultas menos por página, mismo resultado).
+- Descuentos, invitados, métodos de pago, editar evento, alta y edición de tipo de entrada y mapa de asientos ya no cargan el evento completo con todas sus relaciones: cada una trae solo lo que muestra (5 a 6 consultas menos por página). En el diálogo de invitados, los tipos de entrada aparecen en el orden configurado (como en Entradas).
 - Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido

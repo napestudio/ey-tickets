@@ -46,7 +46,7 @@ type InvitationForm = z.infer<typeof invitationSchema>;
 
 interface AddInvitationMethodDialogProps {
   children: React.ReactNode;
-  evento?: Evento;
+  evento?: Pick<Evento, "id" | "title" | "ticketTypes">;
   soldTickets?: Record<
     string,
     {
