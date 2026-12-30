@@ -380,6 +380,10 @@ model Order {
   quantity            Int
   isInvitation        Boolean        @default(false)
   seatId              String? // venue map seat for this order
+  /// Public checkouts only: sha256 of the buyer's IP (+ NEXTAUTH_SECRET), never
+  /// the raw IP. Limits open checkouts per client and event so nobody can hold
+  /// the whole stock (lib/api/checkout-limits.ts). Null for dashboard sales.
+  checkoutClientHash  String?
   customizationToken  String?        @unique
   customizedAt        DateTime?
   paymentMethodId     String?

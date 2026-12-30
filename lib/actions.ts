@@ -13,6 +13,10 @@ import {
   priceOrder,
 } from "@/lib/order-pricing";
 import {
+  assertCheckoutAllowed,
+  getCheckoutClientHash,
+} from "@/lib/api/checkout-limits";
+import {
   RESERVATION_TX_OPTIONS,
   markSoldOutIfFull,
   reserveTicketUnits,
@@ -565,11 +569,16 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
     serviceChargeRate: event?.producer?.configuration?.serviceCharge ?? 0,
   });
 
+  // Hash of the buyer's IP: caps open checkouts per client and event, so a
+  // script cannot hold the whole stock with unpaid reservations.
+  const clientHash = await getCheckoutClientHash();
+
   let orderId: string | null = null;
   try {
     // Reserve the units and create the PENDING order in one transaction: they
     // stay reserved for the 15-minute payment window (ticket-availability.ts).
     const created = await prisma.$transaction(async (tx) => {
+      if (clientHash) await assertCheckoutAllowed(tx, input.eventId, clientHash);
       await reserveTicketUnits(tx, input.ticketTypeId, effectiveQuantity);
       return tx.order.create({
         data: {
@@ -582,6 +591,7 @@ export async function createSecureOrder(input: CreateSecureOrderInput) {
           ...pricing,
           paymentMethodId: input.paymentMethodId,
           seatId: input.seatId,
+          checkoutClientHash: clientHash,
         },
         select: { id: true },
       });

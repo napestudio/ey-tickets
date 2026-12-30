@@ -57,6 +57,7 @@ Calculado en `lib/api/ticket-stock.ts`, siempre `producerId`-scoped (nunca globa
 - **Mesas** (mapa de asientos): `generateSeatsForEventVenue` sincroniza `quantity` como suma de capacidades (fila = 1, mesa = `tableCapacity`), que es lo que lleva la orden de una mesa.
 - **Lock**: las ventas solo toman el lock de fila del tipo. Las mutaciones del pool toman primero el de productora (sección siguiente) y después el de fila: nunca al revés.
 - **Prueba de concurrencia** (2026-12-30, Postgres local): 12 compras simultáneas con stock 5 → sin lock entraban 10–12, con lock exactamente 5.
+- **Anti-acaparamiento** (`lib/api/checkout-limits.ts`): como el checkout reserva, `createSecureOrder` limita a `MAX_OPEN_CHECKOUTS_PER_CLIENT` (5) las compras abiertas por cliente y evento (PENDING en ventana + AWAITING_TRANSFER, que no vence). El cliente se identifica con `Order.checkoutClientHash`, el sha256 del IP más `NEXTAUTH_SECRET`; nunca se guarda el IP. Tiene un advisory lock por cliente+evento, tomado antes del de fila. En Vercel el IP no se puede falsificar; los IPs compartidos de las operadoras móviles (CGNAT) son la razón de que el límite sea por evento y no más bajo. Probado: 12 simultáneas del mismo cliente → 5.
 
 ## Concurrencia del pool de la productora (implementado 2026-12-30)
 
