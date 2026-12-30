@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
 
 import { useEffect, useState } from "react";
@@ -108,6 +110,7 @@ export function DiscountCodeDialog({
           toast({
             variant: "destructive",
             title: "error editado código",
+            description: getActionErrorMessage(error, undefined),
           });
           setOpen(false);
           setIsLoading(false);
@@ -132,6 +135,7 @@ export function DiscountCodeDialog({
           toast({
             variant: "destructive",
             title: "error creando código",
+            description: getActionErrorMessage(error, undefined),
           });
           setIsLoading(false);
         });
@@ -155,11 +159,12 @@ export function DiscountCodeDialog({
             title: "Código borrado!",
           });
         })
-        .catch((error: string) => {
+        .catch((error) => {
           setOpen(false);
           toast({
             variant: "destructive",
             title: "Error eliminado el codigo",
+            description: getActionErrorMessage(error, undefined),
           });
         });
     } catch (error) {}

@@ -79,6 +79,13 @@ Para agregar una ruta nueva hacen falta tres cosas: el ítem en `ALL_NAV_ITEMS` 
 - En `lib/actions.ts` siguen los helpers locales `requireEventSeller`, `requirePaymentMethodActor`, `requireEventValidatorsManager` y `requireMemberManagement` (OWNER/ADMIN sobre un miembro de rol menor, nunca sobre sí mismo; reglas de roles asignables en `canAssignRole`).
 - Alcance: chequean pertenencia a nivel productora + permiso del rol, **no** membresía por evento (`EventMember`).
 
+**Errores para el usuario (`lib/user-error.ts`):** los guards tiran `UserError` (no autorizado, no encontrado, productora suspendida), igual que las validaciones de `lib/actions.ts` y de `lib/api` (stock, asientos, métodos de pago, límites).
+- **Por qué:** en producción Next reemplaza el mensaje de cualquier error de una server action, pero conserva el `digest`, y `UserError` viaja ahí.
+- **Server, en un `catch`:** `rethrowUnlessUserError(error, "…")`, que deja pasar el `UserError` y loguea el resto.
+- **Cliente:** `getActionErrorMessage(error, fallback)`.
+- Verificado con `pnpm build && pnpm start`: el toast muestra el mensaje de suspensión.
+- **No** usar `error.message` en un toast.
+
 **Páginas:** `app/(dashboard)/dashboard/evento/[id]/layout.tsx` llama a `requireEventPageAccess` (`lib/auth/page-guards.ts`, que responde 404 si falla) para **todas** las subrutas del evento. Las páginas fuera de ese árbol que reciben un id de evento (por ejemplo `evento/ticket-types/[eventId]`) lo llaman ellas mismas.
 
 **Públicas a propósito** (no agregarles sesión de productora):

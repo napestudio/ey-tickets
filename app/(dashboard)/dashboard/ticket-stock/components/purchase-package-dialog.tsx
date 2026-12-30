@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useTransition } from "react";
 import {
   Dialog,
@@ -59,12 +61,15 @@ export default function PurchasePackageDialog({
           newTab?.close();
           throw new Error("No se recibió la URL de pago.");
         }
-      } catch {
+      } catch (error) {
         newTab?.close();
         toast({
           variant: "destructive",
           title: "Error",
-          description: "No se pudo procesar la compra. Intentá de nuevo.",
+          description: getActionErrorMessage(
+          error,
+          "No se pudo procesar la compra. Intentá de nuevo.",
+        ),
         });
       }
     });

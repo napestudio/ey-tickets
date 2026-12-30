@@ -1,4 +1,6 @@
 "use client";
+
+import { getActionErrorMessage } from "@/lib/user-error";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -166,7 +168,7 @@ export default function EditTycketTypeForm({
         variant: "destructive",
         title: "Error al eliminar el tipo de entrada",
         description:
-          error instanceof Error ? error.message : "Error inesperado.",
+          getActionErrorMessage(error, "Error inesperado."),
       });
     } finally {
       setIsLoading(false);
@@ -191,7 +193,7 @@ export default function EditTycketTypeForm({
         variant: "destructive",
         title: "Error al ajustar el stock",
         description:
-          error instanceof Error ? error.message : "Error inesperado.",
+          getActionErrorMessage(error, "Error inesperado."),
       });
     } finally {
       setIsAdjusting(false);
@@ -234,7 +236,7 @@ export default function EditTycketTypeForm({
         variant: "destructive",
         title: "Error al editar el tipo de entrada",
         description:
-          error instanceof Error ? error.message : "Error inesperado.",
+          getActionErrorMessage(error, "Error inesperado."),
       });
     } finally {
       setIsLoading(false);

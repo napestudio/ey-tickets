@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -173,8 +175,8 @@ export default function BuyTicketForm({
         toast({
           variant: "destructive",
           title: "Ocurrió un error.",
+          description: getActionErrorMessage(error, undefined),
         });
-        throw new Error("Error creando order");
       });
   }
 

@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import { prisma } from "../prisma";
 import { SeatPattern, SeatOrder } from "@/types/venue";
 import { Prisma } from "@prisma/client";
@@ -35,7 +36,7 @@ export async function generateSeatsForEventVenue(
 ): Promise<{ created: number }> {
   const existing = await prisma.seat.count({ where: { eventVenueId } });
   if (existing > 0) {
-    throw new Error(
+    throw new UserError(
       "Los asientos ya fueron generados. Eliminá los existentes primero."
     );
   }
@@ -147,7 +148,7 @@ export async function deleteSeatsByEventVenue(
     where: { eventVenueId, status: "SOLD" },
   });
   if (soldExists) {
-    throw new Error(
+    throw new UserError(
       "No se pueden eliminar asientos vendidos. Cancelá las entradas primero."
     );
   }
@@ -291,7 +292,7 @@ export async function holdSeat(seatId: string, durationMinutes = 10) {
   });
 
   if (result.count === 0) {
-    throw new Error("El asiento no está disponible.");
+    throw new UserError("El asiento no está disponible.");
   }
 
   return await prisma.seat.findUniqueOrThrow({ where: { id: seatId } });
@@ -313,7 +314,7 @@ export async function sellSeat(seatId: string, ticketOrderId: string) {
   });
 
   if (result.count === 0) {
-    throw new Error(
+    throw new UserError(
       "El asiento debe estar reservado antes de marcarlo como vendido."
     );
   }

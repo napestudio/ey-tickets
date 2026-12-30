@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
@@ -86,6 +88,7 @@ export default function CreateCodeForm({ events }: { events: EventOption[] }) {
         toast({
           variant: "destructive",
           title: "error creando código",
+          description: getActionErrorMessage(error, undefined),
         });
         setIsLoading(false);
       });

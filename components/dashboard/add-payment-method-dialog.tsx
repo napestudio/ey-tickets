@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
 
 import { useEffect, useState } from "react";
@@ -173,7 +175,7 @@ export function AddPaymentMethodDialog({
       toast({
         variant: "destructive",
         title: "Error creando método de pago",
-        description: (error as Error).message,
+        description: getActionErrorMessage(error, "Intentá de nuevo."),
       });
     } finally {
       setIsSubmitting(false);

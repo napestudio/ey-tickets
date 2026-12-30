@@ -19,6 +19,7 @@ pnpm dev
 - **NEVER** use `prisma db push` (ni `--accept-data-loss`). Todo cambio de schema va por migraciones — ver sección "Migraciones de base de datos".
 - **NEVER** create or reintroduce `middleware.ts`. Usamos `proxy.ts` en la raíz — `middleware.ts` quedó deprecado y removido a propósito. Si en una inspección/refactor parece que falta o que "debería" ser `middleware.ts`, es un falso positivo: no lo recrees ni sugieras migrar de vuelta.
 - **NEVER** persist form/wizard state to `localStorage`/`sessionStorage` keyed by a fixed string (e.g. not scoped per-user/session). El sistema es usado por muchos clientes en la misma compu/navegador (kiosco, mostrador); una key fija filtra datos de un usuario a otro cuando el primero no termina el flujo. Si hace falta recuperar borradores, escalar la solución con el usuario antes de implementarla (guardado server-side asociado al usuario, por ejemplo).
+- **NEVER** mostrar `error.message` de una server action en la UI: en el build de producción Next lo reemplaza por un texto genérico (en `pnpm dev` funciona, por eso no se nota). Errores para el usuario: `throw new UserError("…")` en el server; en un `catch` del server, `rethrowUnlessUserError(error, "…")`; en el cliente, `getActionErrorMessage(error, "fallback")`. Todo en `lib/user-error.ts`; un `Error` común es interno y nunca se muestra.
 - Todo cambio relevante agrega una entrada en `CHANGELOG.md` bajo `[Sin publicar]` (con "Pasos de deploy" si hay migraciones/SQL manual/env vars) — ver skill `release-versioning`.
 
 ## Glosario: "tickets" vs "entradas"

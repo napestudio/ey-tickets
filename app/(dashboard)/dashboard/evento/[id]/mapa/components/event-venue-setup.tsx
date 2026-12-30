@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState, useTransition } from "react";
 import { EventVenue, Venue, VenueSector } from "@/types/venue";
 import {
@@ -80,7 +82,7 @@ export function EventVenueSetup({
       } catch (e) {
         toast({
           title: "Error al asignar venue",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -102,7 +104,7 @@ export function EventVenueSetup({
       } catch (e) {
         toast({
           title: "Error al guardar mapeo",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -121,7 +123,7 @@ export function EventVenueSetup({
       } catch (e) {
         toast({
           title: "Error al generar asientos",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -138,7 +140,7 @@ export function EventVenueSetup({
       } catch (e) {
         toast({
           title: "Error al regenerar asientos",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }
@@ -154,7 +156,7 @@ export function EventVenueSetup({
       } catch (e) {
         toast({
           title: "Error al desvincular venue",
-          description: e instanceof Error ? e.message : "Intentá de nuevo.",
+          description: getActionErrorMessage(e, "Intentá de nuevo."),
           variant: "destructive",
         });
       }

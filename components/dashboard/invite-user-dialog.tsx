@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
 import * as z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -111,7 +113,7 @@ export function InviteUserDialog({
         form.reset();
       })
       .catch((error: Error) => {
-        setSubmitError(error.message || "Error enviando la invitación");
+        setSubmitError(getActionErrorMessage(error, "Error enviando la invitación"));
         setIsLoading(false);
       });
   }

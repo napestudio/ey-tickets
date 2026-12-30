@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import type React from "react";
 
 import { useEffect, useState } from "react";
@@ -148,7 +150,7 @@ export function EditPaymentMethodDialog({
       toast({
         variant: "destructive",
         title: "No se pudo desvincular la cuenta",
-        description: (error as Error).message,
+        description: getActionErrorMessage(error, "Intentá de nuevo."),
       });
     } finally {
       setIsUnlinking(false);
@@ -197,7 +199,7 @@ export function EditPaymentMethodDialog({
       toast({
         variant: "destructive",
         title: "Error actualizando método de pago",
-        description: (error as Error).message,
+        description: getActionErrorMessage(error, "Intentá de nuevo."),
       });
     } finally {
       setIsSubmitting(false);

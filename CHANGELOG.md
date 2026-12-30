@@ -30,6 +30,8 @@ Cada entrada con migraciones, SQL manual o variables de entorno nuevas incluye l
 - Interno (sin cambios en la base ni en la API): los modelos del stock que la productora le compra a la plataforma pasan a llamarse `StockPackage` y `MemberStockAllocation` (antes `TicketPackage`/`MemberTicketAllocation`), para no confundirlos con las entradas de los asistentes. Las tablas, los enums de Postgres, las URLs y el JSON de `/api/superadmin` no cambian.
 
 ### Corregido
+- En producción, los avisos de error del panel y de la compra muestran el motivo real (productora suspendida, sin permiso, límite alcanzado, stock insuficiente, asiento no disponible, invitación ya completada, etc.). Antes, en el sitio publicado, aparecía un texto genérico en inglés porque Next oculta el mensaje de los errores del servidor. Los errores internos siguen sin mostrarse y ahora quedan registrados en el log del servidor.
+- Venta en boletería: ya no queda un error "sin manejar" en la consola después del aviso de error.
 - Cancelar una entrada libera su lugar en el stock del tipo de entrada (y lo reabre si estaba agotado) y libera el asiento si tenía.
 - Reportes para superadmin: ahora lista y muestra los eventos de todas las productoras.
 - Perfil: el rol Manager se muestra con su nombre.

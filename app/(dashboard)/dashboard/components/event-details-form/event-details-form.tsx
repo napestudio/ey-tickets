@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, X } from "lucide-react";
@@ -83,7 +85,7 @@ export default function EventDetailsForm({ event }: { event: EventDetailsForEdit
       toast({
         variant: "destructive",
         title: "No se pudieron guardar los cambios",
-        description: error instanceof Error ? error.message : undefined,
+        description: getActionErrorMessage(error, undefined),
       });
     } finally {
       setIsSaving(false);

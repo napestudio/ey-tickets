@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import type { Session } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth/get-session";
@@ -42,7 +43,7 @@ export function assertProducerOperational(user: {
   producerStatus: string | null;
 }): void {
   if (!user.isSuperAdmin && isProducerBlocked(user.producerStatus)) {
-    throw new Error(PRODUCER_BLOCKED_MESSAGE);
+    throw new UserError(PRODUCER_BLOCKED_MESSAGE);
   }
 }
 
@@ -52,13 +53,13 @@ export type AuthedSession = Session & {
 
 export async function requireUser(): Promise<AuthedSession> {
   const session = await getSession();
-  if (!session?.user?.id) throw new Error(UNAUTHORIZED);
+  if (!session?.user?.id) throw new UserError(UNAUTHORIZED);
   return session as AuthedSession;
 }
 
 export async function requirePermission(permission: Permission): Promise<AuthedSession> {
   const session = await requireUser();
-  if (!can(session.user, permission)) throw new Error(UNAUTHORIZED);
+  if (!can(session.user, permission)) throw new UserError(UNAUTHORIZED);
   // Anything that is not a read is a mutation: blocked for suspended producers.
   if (!permission.endsWith(":view")) assertProducerOperational(session.user);
   return session;
@@ -71,7 +72,7 @@ export async function requireProducerAdmin(): Promise<{
 }> {
   const session = await requireUser();
   const { producerId, role, isSuperAdmin } = session.user;
-  if (!producerId || (!isSuperAdmin && !isOrgAdmin(role))) throw new Error(UNAUTHORIZED);
+  if (!producerId || (!isSuperAdmin && !isOrgAdmin(role))) throw new UserError(UNAUTHORIZED);
   assertProducerOperational(session.user);
   return { session, producerId };
 }
@@ -84,7 +85,7 @@ export async function requireEventAccess(
   const session = await requirePermission(permission);
   // getEventHeader is cache()d: free when the page already loaded the event.
   const event = await getEventHeader(eventId);
-  if (!event) throw new Error("Evento no encontrado");
+  if (!event) throw new UserError("Evento no encontrado");
   assertEventBelongsToProducer(event.producerId, session.user);
   return session;
 }
@@ -97,7 +98,7 @@ export async function requireTicketTypeAccess(
     where: { id: ticketTypeId },
     select: { eventId: true },
   });
-  if (!ticketType) throw new Error("Tipo de entrada no encontrado");
+  if (!ticketType) throw new UserError("Tipo de entrada no encontrado");
   const session = await requireEventAccess(ticketType.eventId, permission);
   return { session, eventId: ticketType.eventId };
 }
@@ -110,7 +111,7 @@ export async function requireDiscountCodeAccess(
     where: { id: discountCodeId },
     select: { eventId: true },
   });
-  if (!code?.eventId) throw new Error("Código no encontrado");
+  if (!code?.eventId) throw new UserError("Código no encontrado");
   const session = await requireEventAccess(code.eventId, permission);
   return { session, eventId: code.eventId };
 }
@@ -125,7 +126,7 @@ export async function requireTicketOrdersAccess(
     where: { id: { in: ticketOrderIds } },
     select: { event: { select: { producerId: true } } },
   });
-  if (rows.length !== new Set(ticketOrderIds).size) throw new Error(UNAUTHORIZED);
+  if (rows.length !== new Set(ticketOrderIds).size) throw new UserError(UNAUTHORIZED);
   for (const row of rows) assertEventBelongsToProducer(row.event.producerId, session.user);
   return session;
 }
@@ -140,6 +141,6 @@ export async function requireEventVenueAccess(
     where: { id: eventVenueId },
     select: { eventId: true },
   });
-  if (!eventVenue || eventVenue.eventId !== eventId) throw new Error(UNAUTHORIZED);
+  if (!eventVenue || eventVenue.eventId !== eventId) throw new UserError(UNAUTHORIZED);
   return requireEventAccess(eventId, permission);
 }

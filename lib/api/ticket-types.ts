@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import { TicketType } from "@/types/tickets";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
@@ -169,13 +170,13 @@ export async function updateTicketTypeWithLimit(
     const soldCount = soldResult._sum.quantity ?? 0;
 
     if (ticketData.quantity > remaining) {
-      throw new Error(
+      throw new UserError(
         `No podés asignar ${ticketData.quantity} tickets. El pool de la productora permite ${remaining} adicionales.`,
       );
     }
 
     if (ticketData.quantity < soldCount) {
-      throw new Error(
+      throw new UserError(
         `No podés reducir la cantidad a ${ticketData.quantity}. Ya se vendieron ${soldCount} tickets de este tipo.`,
       );
     }
@@ -258,7 +259,7 @@ export async function createTicketTypeWithLimit(
   const summary = await getProducerStockSummary(producerId);
 
   if (ticket.quantity > summary.available) {
-    throw new Error(
+    throw new UserError(
       `Stock insuficiente en el pool. Disponible: ${summary.available}, solicitado: ${ticket.quantity}`,
     );
   }
@@ -282,7 +283,7 @@ export async function createTicketTypeWithLimit(
       const remainingForMember = memberAllocation.quantity - usedQuantity;
 
       if (ticket.quantity > remainingForMember) {
-        throw new Error(
+        throw new UserError(
           `Superaste tu cupo personal de tickets. Disponibles: ${remainingForMember}, solicitado: ${ticket.quantity}`,
         );
       }
@@ -321,10 +322,10 @@ export async function adjustTicketTypeStock(
     const soldCount = soldResult._sum.quantity ?? 0;
 
     if (newQuantity < 0) {
-      throw new Error("El stock no puede ser negativo.");
+      throw new UserError("El stock no puede ser negativo.");
     }
     if (newQuantity < soldCount) {
-      throw new Error(
+      throw new UserError(
         `No podés reducir a ${newQuantity}. Ya se vendieron ${soldCount} tickets de este tipo.`,
       );
     }
@@ -355,7 +356,7 @@ export async function adjustTicketTypeStock(
         (othersUsage._sum.quantity ?? 0);
 
       if (newQuantity > remaining) {
-        throw new Error(
+        throw new UserError(
           `Stock insuficiente en el pool. Podés asignar hasta ${remaining} tickets a este tipo.`,
         );
       }

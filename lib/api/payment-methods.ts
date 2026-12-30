@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import { revalidatePath } from "next/cache";
 import { PaymentMethod, Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
@@ -122,7 +123,7 @@ export async function assignPaymentMethodsToEvent({
   paymentMethodIds,
 }: AssignPaymentMethodsInput) {
   if (!eventId || paymentMethodIds.length === 0) {
-    throw new Error("Faltan datos para asociar métodos de pago");
+    throw new UserError("Faltan datos para asociar métodos de pago");
   }
 
   const event = await prisma.event.findUnique({
@@ -130,7 +131,7 @@ export async function assignPaymentMethodsToEvent({
     select: { id: true, producerId: true },
   });
   if (!event) {
-    throw new Error("Evento no encontrado");
+    throw new UserError("Evento no encontrado");
   }
 
   // Solo métodos de la misma productora que el evento
@@ -140,7 +141,7 @@ export async function assignPaymentMethodsToEvent({
   });
 
   if (methods.length !== paymentMethodIds.length) {
-    throw new Error("Algunos métodos de pago no existen");
+    throw new UserError("Algunos métodos de pago no existen");
   }
 
   const existingLinks = await prisma.eventPayment.findMany({
@@ -162,11 +163,11 @@ export async function assignPaymentMethodsToEvent({
     const label = type === "DIGITAL" ? "DIGITAL" : "de transferencia";
 
     if (existing && newCount > 0) {
-      throw new Error(`Ya hay un método ${label} asignado a este evento`);
+      throw new UserError(`Ya hay un método ${label} asignado a este evento`);
     }
 
     if (!existing && newCount > 1) {
-      throw new Error(`Solo se puede asignar un método de pago ${label} por evento`);
+      throw new UserError(`Solo se puede asignar un método de pago ${label} por evento`);
     }
   }
 
@@ -191,7 +192,7 @@ export async function unassignPaymentMethodFromEvent({
   paymentMethodId,
 }: UnassignInput) {
   if (!eventId || !paymentMethodId) {
-    throw new Error("Faltan datos para desasignar el método de pago");
+    throw new UserError("Faltan datos para desasignar el método de pago");
   }
 
   const existing = await prisma.eventPayment.findFirst({
@@ -199,7 +200,7 @@ export async function unassignPaymentMethodFromEvent({
   });
 
   if (!existing) {
-    throw new Error("La relación evento - método de pago no existe");
+    throw new UserError("La relación evento - método de pago no existe");
   }
 
   await prisma.eventPayment.delete({ where: { id: existing.id } });
@@ -269,7 +270,7 @@ export async function getCashPaymentMethodIdByEvent(
 
 export async function deletePaymentMethodAction(paymentMethodId: string) {
   if (!paymentMethodId) {
-    throw new Error("Falta el ID del método de pago");
+    throw new UserError("Falta el ID del método de pago");
   }
 
   const linkedToEvent = await prisma.eventPayment.findFirst({

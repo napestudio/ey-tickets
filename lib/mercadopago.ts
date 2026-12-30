@@ -1,4 +1,6 @@
 "use server";
+
+import { UserError, rethrowUnlessUserError } from "@/lib/user-error";
 import { redirect } from "next/navigation";
 import { prisma } from "./prisma";
 import * as Orders from "./api/orders";
@@ -38,12 +40,12 @@ export async function createMercadoPagoOrder(
     },
   });
   if (!order || order.status !== "PENDING") {
-    throw new Error("La orden ya no está disponible.");
+    throw new UserError("La orden ya no está disponible.");
   }
 
   const totalPrice = Number(order.totalPrice ?? 0);
   if (!(totalPrice > 0)) {
-    throw new Error("Esta orden no requiere pago.");
+    throw new UserError("Esta orden no requiere pago.");
   }
 
   const paymentMethodId = await getChargeableDigitalPaymentMethodIdByEvent(
@@ -53,14 +55,14 @@ export async function createMercadoPagoOrder(
     ? await getSellerAccessToken(paymentMethodId, "checkout")
     : null;
   if (!paymentMethodId || !credentials) {
-    throw new Error("MercadoPago no está disponible para este evento.");
+    throw new UserError("MercadoPago no está disponible para este evento.");
   }
 
   const saved = await Orders.saveBuyerData(orderId, {
     ...buyer,
     paymentMethodId,
   });
-  if (saved.count === 0) throw new Error("La orden ya no está disponible.");
+  if (saved.count === 0) throw new UserError("La orden ya no está disponible.");
 
   let url: string;
   try {
@@ -83,7 +85,7 @@ export async function createMercadoPagoOrder(
         "MercadoPago rechazó el token al crear la preferencia",
       );
     }
-    throw new Error("Error generando Orden de mercado pago");
+    rethrowUnlessUserError(error, "Error generando Orden de mercado pago");
   }
   redirect(url);
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -99,8 +101,13 @@ export default function QuickSaleForm({
         paymentMethodId: cashPaymentMethodId,
       });
       setSaleResult(result);
-    } catch {
-      setError("Ocurrió un error al generar la venta. Intentá de nuevo.");
+    } catch (error) {
+      setError(
+        getActionErrorMessage(
+          error,
+          "Ocurrió un error al generar la venta. Intentá de nuevo.",
+        ),
+      );
     } finally {
       setIsLoading(false);
     }

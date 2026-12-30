@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState } from "react";
 import { toast } from "@/components/ui/use-toast";
 import { formatPrice } from "@/lib/utils";
@@ -146,7 +148,7 @@ export default function TicketTypePickerForm({
         variant: "destructive",
         title: "Ocurrió un error.",
         description:
-          error instanceof Error ? error.message : "Intentá de nuevo.",
+          getActionErrorMessage(error, "Intentá de nuevo."),
       });
     }
   }

@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useRef, useState } from "react";
 import { z } from "zod";
 import { AlertCircle, CheckCircle2, Download, FileUp, X } from "lucide-react";
@@ -191,7 +193,7 @@ export function BulkInvitationImport({
       toast({
         title: "Error al importar",
         description:
-          error instanceof Error ? error.message : "Intentá de nuevo.",
+          getActionErrorMessage(error, "Intentá de nuevo."),
         variant: "destructive",
       });
     } finally {

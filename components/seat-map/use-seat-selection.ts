@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { useState, useCallback } from "react";
 import { holdSeatAction, releaseSeatAction } from "@/lib/actions";
 import { SeatHoldResult } from "@/types/seat";
@@ -56,7 +58,7 @@ export function useSeatSelection(): SeatSelectionState {
       });
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : "No se pudo reservar el asiento."
+        getActionErrorMessage(e, "No se pudo reservar el asiento.")
       );
       setHeldSeat(null);
     } finally {

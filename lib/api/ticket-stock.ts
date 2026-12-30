@@ -1,3 +1,4 @@
+import { UserError } from "@/lib/user-error";
 import { prisma } from "../prisma";
 import { Prisma } from "@prisma/client";
 import { cache } from "react";
@@ -208,7 +209,7 @@ export async function upsertMemberStockAllocation(data: {
   const availableForReassignment = summary.available + currentAlloc;
 
   if (quantity > availableForReassignment) {
-    throw new Error(
+    throw new UserError(
       `No hay suficiente stock disponible. Disponible: ${availableForReassignment}, solicitado: ${quantity}`
     );
   }

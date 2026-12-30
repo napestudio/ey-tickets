@@ -1,5 +1,7 @@
 "use client";
 
+import { getActionErrorMessage } from "@/lib/user-error";
+
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -90,7 +92,7 @@ export default function NewTokenDialog({ eventId }: { eventId: string }) {
       toast({
         variant: "destructive",
         title: "Error creando el Token de validación",
-        description: error instanceof Error ? error.message : undefined,
+        description: getActionErrorMessage(error, undefined),
       });
     }
   }
